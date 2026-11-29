@@ -10,9 +10,25 @@ internal static class StereoModes
     private static readonly int[] Codes = { 0, 7, 2, 3, 4, 5 };
 
     private static System.Reflection.MethodInfo? _setChannel;
+    private static System.Reflection.PropertyInfo? _channel;
 
     /// <summary>LibVLC's code for a saved setting (an unknown setting is the normal mode).</summary>
     public static int CodeFor(int setting) => Codes[Math.Clamp(setting, 0, Codes.Length - 1)];
+
+    /// <summary>
+    /// The channel mode the song's audio output has now (MediaPlayer.Channel, looked up by name), or null when that can't be read.
+    /// Setting a mode that is already on is not harmless: LibVLC rebuilds its audio filters and the sound crackles for a moment.
+    /// </summary>
+    public static int? TryGet(LibVLCSharp.Shared.MediaPlayer player)
+    {
+        try
+        {
+            _channel ??= typeof(LibVLCSharp.Shared.MediaPlayer).GetProperty("Channel");
+            if (_channel == null) return null;
+            return Convert.ToInt32(_channel.GetValue(player));
+        }
+        catch { return null; }
+    }
 
     /// <summary>
     /// MediaPlayer.SetChannel (libvlc_audio_set_channel), looked up by name like the equaliser reset, so a different LibVLCSharp build
