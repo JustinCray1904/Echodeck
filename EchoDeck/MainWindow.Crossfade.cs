@@ -98,7 +98,7 @@ public partial class MainWindow
     {
         try
         {
-            if (!(_cfg.CrossfadeEnabled || _cfg.GaplessEnabled) || _xfActive || _anon || _transition || _playback.IsStopping || _libVlc is null) return;
+            if (!(_cfg.CrossfadeEnabled || _cfg.GaplessEnabled) || _xfActive || _anon || _transition || _playback.IsStopping || _libVlc is null || _modOn) return;
             var player = _player;
             if (player is null || !_hasMedia || !_currentIsAudio || _lengthMs < 8000) return;
             if (_cfg.Loop == LoopMode.One || _sleepAfterSong) return;

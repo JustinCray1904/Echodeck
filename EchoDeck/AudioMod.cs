@@ -73,13 +73,8 @@ internal static class AudioModPresets
         new("Sped Up", new AudioModSettings { SpeedPercent = 120, PitchSemitones = 2 }, "#9C8A24", "#2B2610"),
         new("Nightcore", new AudioModSettings { SpeedPercent = 130, PitchSemitones = 4 }, "#7A3CFF", "#1B1140"),
         new("Slowed & Reverb", new AudioModSettings { SpeedPercent = 84, PitchSemitones = -2, ReverbOn = true, Reverb = 24, LowPass = 7 }, "#B9A24A", "#3F5560"),
-        new("Lo-fi", new AudioModSettings { SpeedPercent = 95, PitchSemitones = -1, ReverbOn = true, Reverb = 12, LowPass = 55, HighPass = 25 }, "#C04A3A", "#2A1620"),
         new("Slowed", new AudioModSettings { SpeedPercent = 90, PitchSemitones = -1 }, "#5E5236", "#1E1A12"),
-        new("Daycore", new AudioModSettings { SpeedPercent = 84, PitchSemitones = -2 }, "#D8345F", "#3A0F1E"),
-        new("Muffled", new AudioModSettings { LowPass = 71 }, "#3C9C95", "#16313A"),
-        new("Vaporwave", new AudioModSettings { SpeedPercent = 80, PitchSemitones = -3, ReverbOn = true, Reverb = 40, LowPass = 20 }, "#FF3C9A", "#321A78"),
-        new("Echo", new AudioModSettings { DelayOn = true, DelayTime = 4, DelayIntensity = 4, ReverbOn = true, Reverb = 15 }, "#3C78D8", "#14264A"),
-        new("Telephone", new AudioModSettings { HighPass = 62, LowPass = 62, Distort = true }, "#7C8590", "#262A30"),
+        new("Daycore", new AudioModSettings { SpeedPercent = 84, PitchSemitones = -3 }, "#D8345F", "#3A0F1E"),
     };
 
     /// <summary>The preset these settings are (the same effect), or null.</summary>

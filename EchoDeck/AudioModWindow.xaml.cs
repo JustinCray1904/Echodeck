@@ -7,36 +7,33 @@ using System.Windows.Media;
 namespace EchoDeck;
 
 /// <summary>
-/// Audio Mod: presets (Sped Up, Nightcore, Slowed &amp; Reverb ...) and sliders for speed, pitch, distortion, reverb, echo and low / high
-/// pass. Apply makes a modded copy of the playing song (see <see cref="AudioModRenderer"/>) and the main window plays it from the same
-/// moment; Reset plays the original again.
+/// Audio Mod, live: presets (Sped Up, Nightcore, Slowed &amp; Reverb ...) and sliders for speed, pitch, distortion, reverb, echo and low /
+/// high pass. Whatever is moved goes to the player at once (<c>changed</c>) and is heard within a moment; the switch at the top turns
+/// Audio Mod on and off, and "Stay on for the next songs" keeps it on for the songs that follow.
 /// </summary>
 public partial class AudioModWindow : Window
 {
-    private readonly Func<AudioModSettings, IProgress<double>, CancellationToken, Task<bool>> _apply;
-    private readonly Func<bool> _revert;
-    private readonly Func<bool> _isModded;
+    private readonly Action<AudioModSettings, bool> _changed;
+    private readonly Action<bool> _stayOnChanged;
     private readonly Action<AudioModSettings> _remember;
     private readonly List<(Border Card, AudioModPreset Preset)> _cards = new();
     private bool _loading;
-    private bool _busy;
-    private CancellationTokenSource? _cts;
 
-    internal AudioModWindow(string songName, AudioModSettings start,
-        Func<AudioModSettings, IProgress<double>, CancellationToken, Task<bool>> apply,
-        Func<bool> revert, Func<bool> isModded, Action<AudioModSettings> remember)
+    internal AudioModWindow(string songName, AudioModSettings start, bool isOn, bool stayOn,
+        Action<AudioModSettings, bool> changed, Action<bool> stayOnChanged, Action<AudioModSettings> remember)
     {
         InitializeComponent();
-        _apply = apply;
-        _revert = revert;
-        _isModded = isModded;
+        _changed = changed;
+        _stayOnChanged = stayOnChanged;
         _remember = remember;
 
         SongTitle.Text = songName;
         BuildPresetCards();
         ShowSettings(start);
-        StatusText.Text = _isModded() ? "This song is playing with Audio Mod." : "Pick a preset or move the sliders, then press Apply.";
-        Closing += (_, _) => _cts?.Cancel();
+        OnSwitch.IsChecked = isOn;
+        StayOnSwitch.IsChecked = stayOn;
+        ShowStatus();
+        Closing += (_, _) => _remember(ReadSettings());   // what was last used is where it starts next time
     }
 
     // ------------------------------------------------------------------ presets
@@ -72,9 +69,9 @@ public partial class AudioModWindow : Window
             var chosen = preset;
             card.MouseLeftButtonUp += (_, _) =>
             {
-                if (_busy) return;
                 ShowSettings(chosen.Settings);
-                StatusText.Text = chosen.Name + ": press Apply to hear it.";
+                Push();
+                StatusText.Text = chosen.Name + " is on.";
             };
             _cards.Add((card, preset));
             PresetPanel.Children.Add(card);
@@ -134,9 +131,9 @@ public partial class AudioModWindow : Window
         LowPassValue.Text = s.LowPass.ToString(CultureInfo.InvariantCulture);
         HighPassValue.Text = s.HighPass.ToString(CultureInfo.InvariantCulture);
 
-        ReverbSlider.IsEnabled = s.ReverbOn && !_busy;
+        ReverbSlider.IsEnabled = s.ReverbOn;
         ReverbSlider.Opacity = s.ReverbOn ? 1 : 0.4;
-        DelayTimeSlider.IsEnabled = DelayIntensitySlider.IsEnabled = s.DelayOn && !_busy;
+        DelayTimeSlider.IsEnabled = DelayIntensitySlider.IsEnabled = s.DelayOn;
         DelayTimeSlider.Opacity = DelayIntensitySlider.Opacity = s.DelayOn ? 1 : 0.4;
         HighlightPreset(s);
     }
@@ -145,74 +142,47 @@ public partial class AudioModWindow : Window
     {
         if (_loading || !IsLoaded) return;
         Refresh();
+        Push();
     }
 
     private void Switch_Click(object sender, RoutedEventArgs e)
     {
         if (_loading) return;
         Refresh();
+        Push();
     }
 
-    // ------------------------------------------------------------------ apply / reset / close
+    // ------------------------------------------------------------------ live
 
-    private void SetBusy(bool busy)
+    /// <summary>The controls as they are now go to the player. Moving anything turns Audio Mod on.</summary>
+    private void Push()
     {
-        _busy = busy;
-        ApplyButton.IsEnabled = !busy;
-        SpeedSlider.IsEnabled = PitchSlider.IsEnabled = LowPassSlider.IsEnabled = HighPassSlider.IsEnabled = !busy;
-        DistortSwitch.IsEnabled = ReverbSwitch.IsEnabled = DelaySwitch.IsEnabled = !busy;
-        if (!busy) RenderBar.Value = 0;
-        Refresh();
+        _loading = true;
+        OnSwitch.IsChecked = true;
+        _loading = false;
+        _changed(ReadSettings(), true);
+        ShowStatus();
     }
 
-    private async void Apply_Click(object sender, RoutedEventArgs e)
+    private void ShowStatus() =>
+        StatusText.Text = OnSwitch.IsChecked == true
+            ? "Audio Mod is on: what you move is heard within a moment."
+            : "Audio Mod is off. Pick a preset or move something to turn it on.";
+
+    private void OnSwitch_Click(object sender, RoutedEventArgs e)
     {
-        if (_busy) return;
-        var settings = ReadSettings();
-        SetBusy(true);
-        StatusText.Text = settings.IsNeutral ? "Going back to the original…" : "Making the modded version of this song…";
-        _cts = new CancellationTokenSource();
-        var progress = new Progress<double>(p => RenderBar.Value = p * 100);   // reports on this window's thread
-        try
-        {
-            bool done = await _apply(settings, progress, _cts.Token);
-            if (done)
-            {
-                _remember(settings);
-                var name = AudioModPresets.Match(settings)?.Name;
-                StatusText.Text = settings.IsNeutral ? "Playing the original." : "Playing with Audio Mod" + (name != null ? ": " + name : "") + ".";
-            }
-            else
-            {
-                StatusText.Text = "Nothing was changed.";
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            StatusText.Text = "Cancelled: the song plays as it was.";
-        }
-        catch (InvalidOperationException ex)
-        {
-            StatusText.Text = ex.Message;   // a sentence made for the user (too long, can't be read ...)
-        }
-        catch (Exception ex)
-        {
-            AppLog.Write("Audio Mod", ex, "making the modded copy failed");
-            StatusText.Text = "Something went wrong, so the song plays as it was.";
-        }
-        finally
-        {
-            _cts?.Dispose();
-            _cts = null;
-            SetBusy(false);
-        }
+        if (_loading) return;
+        _changed(ReadSettings(), OnSwitch.IsChecked == true);
+        ShowStatus();
     }
+
+    private void StayOn_Click(object sender, RoutedEventArgs e) => _stayOnChanged(StayOnSwitch.IsChecked == true);
 
     private void Reset_Click(object sender, RoutedEventArgs e)
     {
-        _cts?.Cancel();   // a copy that is being made is dropped
         ShowSettings(new AudioModSettings());
-        StatusText.Text = _busy ? "Cancelling…" : (_revert() ? "Back to the original." : "Everything is back to normal.");
+        if (OnSwitch.IsChecked == true) _changed(ReadSettings(), true);   // the song plays as it is, still through Audio Mod
+        StatusText.Text = "Everything is back to normal.";
     }
 
     private void Close_Click(object sender, RoutedEventArgs e) => Close();

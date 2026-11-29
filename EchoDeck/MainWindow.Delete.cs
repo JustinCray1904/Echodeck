@@ -35,7 +35,7 @@ public partial class MainWindow
 
     private bool IsOpenInPlayer(string path) =>
         _hasMedia && (string.Equals(path, CurrentSongPath(), StringComparison.OrdinalIgnoreCase)
-                      || string.Equals(path, _modFor, StringComparison.OrdinalIgnoreCase));
+                      || string.Equals(path, _mod?.Song, StringComparison.OrdinalIgnoreCase));
 
     private async Task DeleteFilesToRecycleBinAsync(List<BrowserEntry> entries)
     {

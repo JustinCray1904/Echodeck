@@ -17,9 +17,13 @@
         <Grid Grid.Row="0">
             <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="Audio Mod" Style="{StaticResource PageTitle}"/>
-                <TextBlock x:Name="SongTitle" Style="{StaticResource HintText}" TextTrimming="CharacterEllipsis" MaxWidth="440" HorizontalAlignment="Left"/>
+                <TextBlock x:Name="SongTitle" Style="{StaticResource HintText}" TextTrimming="CharacterEllipsis" MaxWidth="360" HorizontalAlignment="Left"/>
             </StackPanel>
-            <Button x:Name="ResetButton" Content="Reset" Style="{StaticResource FlatButton}" Padding="14,6" HorizontalAlignment="Right" VerticalAlignment="Center" Click="Reset_Click"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <TextBlock Text="On" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                <CheckBox x:Name="OnSwitch" Style="{StaticResource SwitchToggle}" Click="OnSwitch_Click"/>
+                <Button x:Name="ResetButton" Content="Reset" Style="{StaticResource FlatButton}" Padding="14,6" Margin="16,0,0,0" Click="Reset_Click"/>
+            </StackPanel>
         </Grid>
 
         <WrapPanel x:Name="PresetPanel" Grid.Row="1" Margin="0,12,0,4"/>
@@ -84,13 +88,13 @@
         </ScrollViewer>
 
         <StackPanel Grid.Row="3">
-            <ProgressBar x:Name="RenderBar" Height="4" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,8" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource SlateBrush}" BorderThickness="0"/>
+            <TextBlock x:Name="StatusText" Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,0,0,10"/>
             <Grid>
-                <TextBlock x:Name="StatusText" Style="{StaticResource HintText}" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,16,0"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button x:Name="ApplyButton" Content="Apply" Style="{StaticResource AccentButton}" Padding="22,8" Click="Apply_Click"/>
-                    <Button x:Name="CloseButton" Content="Close" Style="{StaticResource FlatButton}" Padding="18,8" Margin="8,0,0,0" Click="Close_Click"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                    <CheckBox x:Name="StayOnSwitch" Style="{StaticResource SwitchToggle}" Click="StayOn_Click"/>
+                    <TextBlock Text="Stay on for the next songs" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="12,0,0,0"/>
                 </StackPanel>
+                <Button x:Name="CloseButton" Content="Close" Style="{StaticResource FlatButton}" Padding="22,8" HorizontalAlignment="Right" Click="Close_Click"/>
             </Grid>
         </StackPanel>
     </Grid>

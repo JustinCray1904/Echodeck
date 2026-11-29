@@ -74,13 +74,8 @@ public partial class MainWindow
     private void StartPlayback(string pathOrMrl, long startMs, bool isMrl)
     {
         if (_libVlc is null || _player is null) return;
-        if (!string.Equals(pathOrMrl, _modFile, StringComparison.OrdinalIgnoreCase))
-        {
-            _modFile = null;   // anything but the modded copy itself starts the original, and the mod is over
-            _modFor = null;
-            _modTempo = 1.0;
-        }
         if (_playback.Park(pathOrMrl, startMs, isMrl)) return;   // a Stop is running: this request waits for it (PlaybackCoordinator)
+        if (TryStartWithMod(pathOrMrl, startMs, isMrl)) return;   // Audio Mod is on: the song plays through it (MainWindow.AudioMod.cs)
 
         try
         {
@@ -235,7 +230,12 @@ public partial class MainWindow
                 try
                 {
                     if (!ReferenceEquals(player, _player)) return;
-                    if (StereoModes.TrySet(player, send)) applied = true;
+
+                    // only when the output is not in the wanted mode already: every set makes LibVLC rebuild its audio filters, and
+                    // that was the crackling after a pause or at the start of a song. If the mode can't be read, set it just a few times.
+                    int? now = StereoModes.TryGet(player);
+                    if (now.HasValue) { if (now.Value == send) applied = true; else if (StereoModes.TrySet(player, send)) applied = true; }
+                    else if (at is 0 or 700 or 2500) { if (StereoModes.TrySet(player, send)) applied = true; }
                 }
                 catch { return; }
 
@@ -309,7 +309,6 @@ public partial class MainWindow
             if (_xfMuted) { try { _player.Mute = true; } catch { } }
         }
         else _player.Volume = (int)VolumeSlider.Value;
-        ApplyStereoMode(_player);   // the chosen channel mode again, now that this song's audio output exists (no-op in Normal)
         if (_cropIndex > 0) TrySetCrop(CropValues[_cropIndex]);   // a new video starts uncropped: bring the chosen crop back
         _lengthMs = _player.Length;
         if (_lengthMs > 0) DurationText.Text = Fmt(_lengthMs);
@@ -322,11 +321,19 @@ public partial class MainWindow
             _player.Time = t;
         }
 
+        DisposeStaleMod();   // a new song is really playing, so the previous song's Audio Mod stream is not being read any more
+
         if (_firstPlay)
         {
             _firstPlay = false;
             ApplyVideoAdjust();
-            if (Math.Abs(_cfg.DefaultSpeed - 1.0) > 0.001) _player.SetRate((float)_cfg.DefaultSpeed);
+            ApplyStereoMode(_player);   // the chosen channel mode once more, now that this file's audio output exists. Only when a file STARTS: a resume after a pause must not touch it (every set makes LibVLC rebuild its audio filters)
+            if (_mod != null) ApplyModRate();   // Audio Mod's own speed
+            else if (_modTouchedRate || Math.Abs(_cfg.DefaultSpeed - 1.0) > 0.001)
+            {
+                _modTouchedRate = false;
+                _player.SetRate((float)_cfg.DefaultSpeed);
+            }
             if (!_cfg.SubtitlesOnByDefault) _player.SetSpu(-1);
             if (_cfg.StartFullscreen && !_isFullscreen && !_currentIsAudio && !_anon) ToggleFullscreen();
         }

@@ -1,14 +1,45 @@
+using System.Globalization;
 using System.Windows;
+using System.Windows.Threading;
+using LibVLCSharp.Shared;
 
 namespace EchoDeck;
 
 public partial class MainWindow
 {
-    // ------------------------------------------------------------------ Audio Mod (speed, pitch, reverb ... on the playing song)
+    // ------------------------------------------------------------------ Audio Mod (live: speed, pitch, reverb ... on the playing song)
 
-    private string? _modFile;        // the modded copy that is playing now
-    private string? _modFor;         // the song it was made from
-    private double _modTempo = 1.0;  // how much faster than the original the copy plays (its time x this = the original's time)
+    /// <summary>One song playing through Audio Mod: the engine's stream, what LibVLC reads it with, and the media.</summary>
+    private sealed class ModSession
+    {
+        public ModSession(string song, AudioModLiveStream stream, StreamMediaInput input, Media media)
+        {
+            Song = song;
+            Stream = stream;
+            Input = input;
+            Media = media;
+        }
+
+        public string Song { get; }
+        public AudioModLiveStream Stream { get; }
+        public StreamMediaInput Input { get; }
+        public Media Media { get; }
+
+        public void Dispose()
+        {
+            try { Media.Dispose(); } catch { /* already gone */ }
+            try { Input.Dispose(); } catch { /* already gone */ }
+            try { Stream.Dispose(); } catch { /* already gone */ }
+        }
+    }
+
+    private ModSession? _mod;             // the song playing through Audio Mod now
+    private ModSession? _modStale;        // the one before it: let go of once the new song is really playing
+    private bool _modOn;                  // Audio Mod is switched on (this song and, with "Stay on", the next ones)
+    private AudioModSettings _modSettings = new();
+    private string? _modPassFor;          // the next StartPlayback of this song is the switch-on itself
+    private bool _modTouchedRate;
+    private DispatcherTimer? _modRateTimer;
 
     private void QuickMod_Click(object sender, RoutedEventArgs e)
     {
@@ -19,6 +50,9 @@ public partial class MainWindow
     private string? CurrentSongPath() =>
         _queueIndex >= 0 && _queueIndex < _queue.Count ? _queue[_queueIndex].FullPath : null;
 
+    private bool ModAvailable(string? song) =>
+        !_anon && _libVlc != null && song != null && File.Exists(song) && MediaTypes.IsAudio(song);
+
     private void OpenAudioMod()
     {
         if (_modalOpen) return;
@@ -26,13 +60,13 @@ public partial class MainWindow
         if (_anon)
         {
             TempoDialog.Show(this,
-                "Audio Mod isn't available in Anonymous Mode: it makes a temporary copy of the song on your disk, and Anonymous Mode never writes anything readable.",
+                "Audio Mod isn't available in Anonymous Mode: it reads the song with its own player, and Anonymous Mode only plays through its encrypted stream.",
                 AppName, MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
 
         string? song = CurrentSongPath();
-        if (song == null || !_hasMedia || !File.Exists(song) || !MediaTypes.IsAudio(song))
+        if (!_hasMedia || !ModAvailable(song))
         {
             TempoDialog.Show(this, "Audio Mod works on music files. Play a song, then open it again.",
                 AppName, MessageBoxButton.OK, MessageBoxImage.Information);
@@ -42,12 +76,12 @@ public partial class MainWindow
         _modalOpen = true;
         try
         {
+            var start = _modOn ? _modSettings : AudioModSettings.FromJson(_cfg.AudioModJson);
             var window = new AudioModWindow(
-                DisplayNames.Clean(Path.GetFileNameWithoutExtension(song)),
-                AudioModSettings.FromJson(_cfg.AudioModJson),
-                (settings, progress, ct) => ApplyAudioModAsync(song, settings, progress, ct),
-                () => RevertAudioMod(song),
-                () => _modFile != null && string.Equals(_modFor, song, StringComparison.OrdinalIgnoreCase),
+                DisplayNames.Clean(Path.GetFileNameWithoutExtension(song!)),
+                start, _modOn && _mod != null, _cfg.AudioModStayOn,
+                (settings, on) => SetAudioMod(song!, settings, on),
+                stayOn => _cfg.AudioModStayOn = stayOn,
                 settings =>
                 {
                     _cfg.AudioModJson = settings.ToJson();
@@ -60,48 +94,147 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Makes the modded copy of <paramref name="song"/> and plays it from the same moment of the song. The queue, the title and the cover
-    /// stay those of the original: only the sound being played is another file.
+    /// The window moved something (or switched Audio Mod on or off). Already running: the engine is told, and is heard within a
+    /// moment. Not yet: the song restarts through the engine at the same moment of the song.
     /// </summary>
-    private async Task<bool> ApplyAudioModAsync(string song, AudioModSettings settings, IProgress<double> progress, CancellationToken ct)
+    private void SetAudioMod(string song, AudioModSettings settings, bool on)
     {
-        if (_player is null) return false;
+        _modSettings = settings.Clamp();
 
-        if (settings.IsNeutral)
+        if (!on)
         {
-            RevertAudioMod(song);   // nothing to make: back to the original (if a modded copy was playing)
-            return true;
+            if (!_modOn) return;
+            _modOn = false;
+            if (_mod != null && _player != null) StartPlayback(song, Math.Max(0, _player.Time), isMrl: false);   // the original again
+            return;
         }
 
-        string file = await AudioModRenderer.RenderAsync(song, settings, progress, ct);
-        ct.ThrowIfCancellationRequested();
+        _modOn = true;
+        if (_mod != null && string.Equals(_mod.Song, song, StringComparison.OrdinalIgnoreCase))
+        {
+            _mod.Stream.Engine.Configure(_modSettings);
+            ScheduleModRate();
+            return;
+        }
 
-        // the song may have been changed while the copy was being made
-        if (_player is null || !string.Equals(CurrentSongPath(), song, StringComparison.OrdinalIgnoreCase)) return false;
-
-        long originalMs = (long)(Math.Max(0, _player.Time) * _modTempo);   // where the listener is, in the ORIGINAL song's time
-        double tempo = settings.Clamp().SpeedPercent / 100.0;
-
-        _modFile = file;
-        _modFor = song;
-        _modTempo = tempo;
-        StartPlayback(file, (long)(originalMs / tempo), isMrl: false);
-        var name = AudioModPresets.Match(settings)?.Name ?? "custom";
-        ShowOsd("Audio Mod: " + name);
-        return true;
+        if (_player is null) return;
+        _modPassFor = song;
+        StartPlayback(song, Math.Max(0, _player.Time), isMrl: false);
     }
 
-    /// <summary>Plays the original again from the same moment. Returns false when no modded copy was playing.</summary>
-    private bool RevertAudioMod(string song)
+    /// <summary>
+    /// Called by StartPlayback first. When Audio Mod is on, the song is played from <see cref="AudioModLiveStream"/> instead of the file
+    /// (returns true); otherwise any Audio Mod stream of the previous song is let go of and the normal start goes on (false).
+    /// </summary>
+    private bool TryStartWithMod(string path, long startMs, bool isMrl)
     {
-        if (_modFile == null || _player is null) return false;
+        bool switchOn = string.Equals(_modPassFor, path, StringComparison.OrdinalIgnoreCase);
+        _modPassFor = null;
+        bool wants = _modOn && !isMrl && !_xfPlanned && ModAvailable(path) && (switchOn || _cfg.AudioModStayOn);
 
-        long originalMs = (long)(Math.Max(0, _player.Time) * _modTempo);
-        _modFile = null;
-        _modFor = null;
-        _modTempo = 1.0;
-        if (string.Equals(CurrentSongPath(), song, StringComparison.OrdinalIgnoreCase) && File.Exists(song))
-            StartPlayback(song, originalMs, isMrl: false);
-        return true;
+        if (!wants)
+        {
+            if (_mod != null)
+            {
+                DisposeLater(_modStale);
+                _modStale = _mod;   // still being read until the new song really plays (DisposeStaleMod)
+                _mod = null;
+            }
+            if (_modOn && !switchOn) _modOn = false;   // another song, and "Stay on" is off: Audio Mod ends here
+            return false;
+        }
+
+        ModSession? session = null;
+        try
+        {
+            var engine = new AudioModEngine(new NAudioFrameSource(path), _modSettings);
+            var stream = new AudioModLiveStream(engine);
+            var input = new StreamMediaInput(stream);
+            var media = new Media(_libVlc!, input);
+            session = new ModSession(path, stream, input, media);
+
+            // a short read-ahead: what the sliders do is heard within a moment, not seconds later
+            media.AddOption(":file-caching=100");
+            media.AddOption(":network-caching=100");
+            if (startMs > 0)
+            {
+                media.AddOption(":start-time=" + (startMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture));
+                _pendingSeekMs = startMs;
+            }
+            else
+            {
+                _pendingSeekMs = null;
+            }
+
+            _hasMedia = true;
+            _firstPlay = true;
+            _lengthMs = 0;
+            SeekBar.Progress = 0;
+            WaveBar.Progress = 0;
+            UpdateTransportEnabled();
+
+            _playAskedAt = Environment.TickCount64;
+            _xfAttemptKey = null;
+            CancelCrossfade();
+            _player!.Play(media);
+            StartVolumeGuard();
+            ApplyStereoMode(_player);
+
+            DisposeLater(_modStale);
+            _modStale = _mod;
+            _mod = session;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Audio Mod", ex, "could not start for this song");
+            DisposeLater(session);
+            _modOn = false;
+            Notify("Audio Mod couldn't start for this song, so it plays as it is.");
+            return false;
+        }
+    }
+
+    private static void DisposeLater(ModSession? session)
+    {
+        if (session != null) _ = Task.Run(session.Dispose);
+    }
+
+    private void DisposeStaleMod()
+    {
+        var stale = _modStale;
+        _modStale = null;
+        DisposeLater(stale);
+    }
+
+    /// <summary>Audio Mod's speed is LibVLC's own (its time stretch keeps the pitch); the pitch and the effects are the engine's.</summary>
+    private void ApplyModRate()
+    {
+        if (_player is null || _mod is null) return;
+        try
+        {
+            _player.SetRate((float)(_modSettings.Clamp().SpeedPercent / 100.0));
+            _modTouchedRate = true;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Audio Mod", ex, "speed could not be set");
+        }
+    }
+
+    /// <summary>Dragging the speed slider changes it many times a second: the speed is set once the slider rests for a moment.</summary>
+    private void ScheduleModRate()
+    {
+        if (_modRateTimer == null)
+        {
+            _modRateTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
+            _modRateTimer.Tick += (_, _) =>
+            {
+                _modRateTimer.Stop();
+                ApplyModRate();
+            };
+        }
+        _modRateTimer.Stop();
+        _modRateTimer.Start();
     }
 }
