@@ -1,14 +1,13 @@
 using System;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using EchoDeck;
 using Xunit;
 
 namespace EchoDeck.Tests;
 
-/// <summary>Audio Mod's sound processing, checked with plain tones: the length, the pitch, what the filters let through, the echo, the reverb.</summary>
-public class AudioModDspTests
+/// <summary>Audio Mod's live engine, checked with plain tones: the length, the pitch, the filters, echo, reverb, seeking and live changes.</summary>
+public class AudioModEngineTests
 {
     private const int Rate = 22050;   // a lower rate keeps the tests quick
 
@@ -28,10 +27,10 @@ public class AudioModDspTests
         return crossings / ((finish - begin) / (double)Rate);
     }
 
-    private static float Peak(float[] x, int start = 0)
+    private static float Peak(float[] x, int start = 0, int end = -1)
     {
         float peak = 0;
-        for (int i = start; i < x.Length; i++) peak = Math.Max(peak, Math.Abs(x[i]));
+        for (int i = start; i < (end < 0 ? x.Length : end); i++) peak = Math.Max(peak, Math.Abs(x[i]));
         return peak;
     }
 
@@ -42,8 +41,36 @@ public class AudioModDspTests
         return Math.Sqrt(sum / (end - start));
     }
 
-    private static (float[] L, float[] R) Run(float[] tone, AudioModSettings settings) =>
-        AudioModDsp.Process((float[])tone.Clone(), (float[])tone.Clone(), Rate, settings);
+    private static float MaxJump(float[] x, int start = 0, int end = -1)
+    {
+        float jump = 0;
+        for (int i = start + 1; i < (end < 0 ? x.Length : end); i++) jump = Math.Max(jump, Math.Abs(x[i] - x[i - 1]));
+        return jump;
+    }
+
+    private static AudioModEngine Engine(float[] tone, AudioModSettings settings) =>
+        new(new ArrayFrameSource((float[])tone.Clone(), (float[])tone.Clone(), Rate), settings);
+
+    /// <summary>The whole song through the engine, in blocks.</summary>
+    private static (float[] L, float[] R) Run(float[] tone, AudioModSettings settings, int block = 2048)
+    {
+        using var engine = Engine(tone, settings);
+        var l = new float[tone.Length];
+        var r = new float[tone.Length];
+        var bl = new float[block];
+        var br = new float[block];
+        int done = 0;
+        while (done < tone.Length)
+        {
+            int n = engine.Read(bl, br, block);
+            if (n <= 0) break;
+            Array.Copy(bl, 0, l, done, n);
+            Array.Copy(br, 0, r, done, n);
+            done += n;
+        }
+        Assert.Equal(tone.Length, done);   // the length of the song never changes
+        return (l, r);
+    }
 
     [Fact]
     public void Untouched_settings_leave_the_sound_as_it_is()
@@ -54,43 +81,25 @@ public class AudioModDspTests
         Assert.Equal(tone, r);
     }
 
-    [Theory]
-    [InlineData(125)]
-    [InlineData(150)]
-    [InlineData(70)]
-    [InlineData(50)]
-    public void Speed_changes_the_length_but_not_the_pitch(int percent)
+    [Fact]
+    public void Speed_is_the_players_job_so_the_engine_does_not_touch_the_sound_for_it()
     {
-        var tone = Sine(440, 3);
-        var (l, _) = Run(tone, new AudioModSettings { SpeedPercent = percent });
-
-        Assert.InRange(l.Length / (double)tone.Length, 100.0 / percent * 0.98, 100.0 / percent * 1.02);
-        Assert.InRange(Frequency(l), 435, 445);
+        var tone = Sine(440, 1);
+        var (l, _) = Run(tone, new AudioModSettings { SpeedPercent = 150 });
+        Assert.Equal(tone, l);
     }
 
     [Theory]
     [InlineData(12, 880.0)]
     [InlineData(-12, 220.0)]
     [InlineData(4, 554.4)]
+    [InlineData(2, 493.9)]
+    [InlineData(-2, 392.0)]
     [InlineData(-3, 370.0)]
-    public void Pitch_moves_the_tone_but_not_the_length(int semitones, double expectedHz)
+    public void Pitch_moves_the_tone_and_keeps_the_length(int semitones, double expectedHz)
     {
-        var tone = Sine(440, 3);
-        var (l, _) = Run(tone, new AudioModSettings { PitchSemitones = semitones });
-
-        Assert.InRange(l.Length / (double)tone.Length, 0.98, 1.02);
+        var (l, _) = Run(Sine(440, 3), new AudioModSettings { PitchSemitones = semitones });
         Assert.InRange(Frequency(l), expectedHz * 0.985, expectedHz * 1.015);
-    }
-
-    [Fact]
-    public void Speed_and_pitch_work_together_as_in_the_slowed_preset()
-    {
-        var tone = Sine(440, 3);
-        var (l, _) = Run(tone, new AudioModSettings { SpeedPercent = 84, PitchSemitones = -2 });
-
-        Assert.InRange(l.Length / (double)tone.Length, 1 / 0.84 * 0.98, 1 / 0.84 * 1.02);
-        double expected = 440 * Math.Pow(2, -2 / 12.0);
-        Assert.InRange(Frequency(l), expected * 0.985, expected * 1.015);
     }
 
     [Fact]
@@ -126,20 +135,18 @@ public class AudioModDspTests
     public void Distortion_makes_quiet_sound_louder_and_rounds_the_peaks()
     {
         var (l, _) = Run(Sine(300, 1, amplitude: 0.2), new AudioModSettings { Distort = true });
-        Assert.True(Peak(l) > 0.4f);
-        Assert.True(Peak(l) <= 0.981f);
+        Assert.True(Peak(l, Rate / 4) > 0.4f);
+        Assert.True(Peak(l) <= 1.0001f);
     }
 
     [Fact]
-    public void Echo_repeats_the_sound_after_the_set_time_and_makes_room_for_it()
+    public void Echo_repeats_the_sound_after_the_set_time()
     {
         var impulse = new float[Rate * 2];
         impulse[0] = 0.5f;
-        var settings = new AudioModSettings { DelayOn = true, DelayTime = 4, DelayIntensity = 2 };
 
-        var (l, _) = AudioModDsp.Process((float[])impulse.Clone(), (float[])impulse.Clone(), Rate, settings);
+        var (l, _) = Run(impulse, new AudioModSettings { DelayOn = true, DelayTime = 4, DelayIntensity = 2 });
 
-        Assert.True(l.Length > impulse.Length, "the echoes need room after the last sample");
         int expected = (int)(AudioModDsp.EchoSeconds(4) * Rate);
         int found = 0;
         float best = 0;
@@ -150,15 +157,13 @@ public class AudioModDspTests
     }
 
     [Fact]
-    public void Reverb_adds_a_tail_after_the_sound_and_keeps_the_sound()
+    public void Reverb_keeps_the_sound_and_rings_on_after_it()
     {
         var impulse = new float[Rate * 2];
         impulse[0] = 0.5f;
 
-        var (l, _) = AudioModDsp.Process((float[])impulse.Clone(), (float[])impulse.Clone(), Rate,
-            new AudioModSettings { ReverbOn = true, Reverb = 100 });
+        var (l, _) = Run(impulse, new AudioModSettings { ReverbOn = true, Reverb = 100 });
 
-        Assert.Equal(impulse.Length + 3 * Rate, l.Length);
         Assert.InRange(l[0], 0.45f, 0.55f);                 // the sound itself is still there
         Assert.True(Peak(l, Rate / 10) > 0.005f);           // and the room rings on after it
     }
@@ -170,52 +175,129 @@ public class AudioModDspTests
         var noise = new float[Rate * 2];
         for (int i = 0; i < noise.Length; i++) noise[i] = (float)((rng.NextDouble() * 2 - 1) * 0.1);
 
-        var (l, _) = AudioModDsp.Process((float[])noise.Clone(), (float[])noise.Clone(), Rate,
-            new AudioModSettings { ReverbOn = true, Reverb = 100 });
+        var (l, _) = Run(noise, new AudioModSettings { ReverbOn = true, Reverb = 100 });
 
-        // measured over the stretch where the song is (the reverb's silent tail after it is longer and would dilute the result)
         double ratio = Rms(l, Rate / 2, noise.Length) / Rms(noise, Rate / 2, noise.Length);
         Assert.InRange(ratio, 1.25, 1.6);   // dry + wet of the same level: about 1.41 times
     }
 
     [Fact]
-    public void A_loud_result_is_turned_down_instead_of_clipping()
+    public void A_loud_result_is_rounded_off_below_full_scale_instead_of_clipping()
     {
         var (l, r) = Run(Sine(440, 1, amplitude: 1.5), new AudioModSettings());
-        Assert.True(Peak(l) <= 0.981f);
-        Assert.True(Peak(r) <= 0.981f);
+        Assert.InRange(Peak(l), 0.95f, 1.0001f);
+        Assert.InRange(Peak(r), 0.95f, 1.0001f);
     }
 
     [Fact]
-    public void A_cancelled_job_stops()
+    public void Seeking_continues_from_the_same_place_in_the_song()
     {
-        using var cts = new CancellationTokenSource();
-        cts.Cancel();
+        var tone = Sine(440, 2);
+        using var engine = Engine(tone, new AudioModSettings());
+        var l = new float[1000];
+        var r = new float[1000];
+
+        engine.Seek(12345);
+        Assert.Equal(1000, engine.Read(l, r, 1000));
+
+        Assert.Equal(tone.Skip(12345).Take(1000), l);
+    }
+
+    [Fact]
+    public void A_seek_with_pitch_on_starts_cleanly_and_at_the_right_pitch()
+    {
+        var tone = Sine(440, 4);
+        using var engine = Engine(tone, new AudioModSettings { PitchSemitones = 4 });
+        var l = new float[Rate * 2];
+        var r = new float[Rate * 2];
+
+        engine.Seek(Rate);
+        int got = 0;
+        var bl = new float[2048];
+        var br = new float[2048];
+        while (got < l.Length)
+        {
+            int n = engine.Read(bl, br, Math.Min(2048, l.Length - got));
+            Array.Copy(bl, 0, l, got, n);
+            got += n;
+        }
+
+        Assert.InRange(Frequency(l), 554.4 * 0.985, 554.4 * 1.015);
+        Assert.True(MaxJump(l) < 0.09f, "no click at the seek or anywhere after it");
+    }
+
+    /// <summary>Plays a tone through the engine, changing the settings at every block as the plan says; returns the largest step between two samples.</summary>
+    private static float LargestStepWhileChanging(AudioModSettings[] plan)
+    {
+        var tone = Sine(440, 6);
+        using var engine = Engine(tone, new AudioModSettings());
+        var l = new float[tone.Length];
+        var bl = new float[2048];
+        var br = new float[2048];
+        int done = 0, block = 0;
+        while (done < tone.Length)
+        {
+            engine.Configure(plan[Math.Min(block, plan.Length - 1)]);
+            int n = engine.Read(bl, br, 2048);
+            if (n <= 0) break;
+            Array.Copy(bl, 0, l, done, n);
+            done += n;
+            block++;
+        }
+        return MaxJump(l, 0, done);
+    }
+
+    [Fact]
+    public void Changing_pitch_filter_and_reverb_while_playing_does_not_click()
+    {
+        var plain = new AudioModSettings();
+        var plan = new[]
+        {
+            plain, plain, plain,
+            new AudioModSettings { PitchSemitones = 4 }, new AudioModSettings { PitchSemitones = 4 },
+            new AudioModSettings { PitchSemitones = -3 }, new AudioModSettings { PitchSemitones = -3 },
+            new AudioModSettings { PitchSemitones = -3, LowPass = 60, ReverbOn = true, Reverb = 40 },
+            new AudioModSettings { PitchSemitones = -3, LowPass = 60, ReverbOn = true, Reverb = 40 },
+            new AudioModSettings { HighPass = 50 }, new AudioModSettings { HighPass = 50 }, plain, plain, plain, plain, plain,
+        };
+
+        // a 440 Hz tone of 0.4 moves at most 0.05 per sample, the one shifted up 4 semitones 0.063: a click would be several times that
+        float step = LargestStepWhileChanging(plan);
+        Assert.True(step < 0.09f, "largest step " + step);
+    }
+
+    [Fact]
+    public void Switching_every_effect_on_and_off_does_not_click()
+    {
+        var plain = new AudioModSettings();
+        var all = new AudioModSettings { PitchSemitones = -3, LowPass = 60, Distort = true, ReverbOn = true, Reverb = 40, DelayOn = true };
+        var plan = new[] { plain, plain, plain, all, all, all, all, plain, plain, plain, plain, plain, plain, plain, plain, plain };
+
+        // distortion makes the tone steeper on purpose (about 3 times), so the limit is higher; a click would still be far above it
+        float step = LargestStepWhileChanging(plan);
+        Assert.True(step < 0.25f, "largest step " + step);
+    }
+
+    [Fact]
+    public void Switching_a_filter_on_and_off_is_smooth()
+    {
         var tone = Sine(440, 3);
-
-        Assert.Throws<OperationCanceledException>(() =>
-            AudioModDsp.Process((float[])tone.Clone(), (float[])tone.Clone(), Rate, new AudioModSettings { SpeedPercent = 80 }, null, cts.Token));
-    }
-
-    [Fact]
-    public void Progress_reports_every_stage_and_ends_at_one()
-    {
-        var seen = new System.Collections.Generic.List<double>();
-        var tone = Sine(440, 1);
-
-        AudioModDsp.Process((float[])tone.Clone(), (float[])tone.Clone(), Rate, new AudioModSettings { Distort = true }, seen.Add);
-
-        Assert.NotEmpty(seen);
-        Assert.Equal(seen.OrderBy(v => v), seen);
-        Assert.Equal(1.0, seen[^1]);
-    }
-
-    [Fact]
-    public void A_clip_too_short_to_stretch_is_left_alone_instead_of_failing()
-    {
-        var tone = Sine(440, 0.02);
-        var (l, _) = Run(tone, new AudioModSettings { SpeedPercent = 80 });
-        Assert.Equal(tone.Length, l.Length);
+        using var engine = Engine(tone, new AudioModSettings());
+        var l = new float[tone.Length];
+        var r = new float[tone.Length];
+        var bl = new float[2048];
+        var br = new float[2048];
+        int done = 0, block = 0;
+        while (done < tone.Length)
+        {
+            engine.Configure(block >= 4 && block < 14 ? new AudioModSettings { LowPass = 80 } : new AudioModSettings());
+            int n = engine.Read(bl, br, 2048);
+            if (n <= 0) break;
+            Array.Copy(bl, 0, l, done, n);
+            done += n;
+            block++;
+        }
+        Assert.True(MaxJump(l, 0, done) < 0.08f, "largest step " + MaxJump(l, 0, done));
     }
 }
 
@@ -277,9 +359,9 @@ public class AudioModSettingsTests
         Assert.True(AudioModSettings.FromJson(json).IsNeutral);
 
     [Fact]
-    public void Every_preset_does_something_has_its_own_name_and_is_found_again()
+    public void There_are_five_presets_each_does_something_and_is_found_again()
     {
-        Assert.Equal(AudioModPresets.All.Length, AudioModPresets.All.Select(p => p.Name).Distinct().Count());
+        Assert.Equal(new[] { "Sped Up", "Nightcore", "Slowed & Reverb", "Slowed", "Daycore" }, AudioModPresets.All.Select(p => p.Name).ToArray());
         foreach (var preset in AudioModPresets.All)
         {
             Assert.False(preset.Settings.IsNeutral, preset.Name);
@@ -289,7 +371,7 @@ public class AudioModSettingsTests
     }
 
     [Fact]
-    public void The_presets_in_the_screenshots_have_their_values()
+    public void The_presets_have_the_values_asked_for()
     {
         var slowedReverb = AudioModPresets.All.First(p => p.Name == "Slowed & Reverb").Settings;
         Assert.Equal(84, slowedReverb.SpeedPercent);
@@ -298,54 +380,119 @@ public class AudioModSettingsTests
         Assert.Equal(24, slowedReverb.Reverb);
         Assert.Equal(7, slowedReverb.LowPass);
 
-        Assert.Equal(71, AudioModPresets.All.First(p => p.Name == "Muffled").Settings.LowPass);
+        var daycore = AudioModPresets.All.First(p => p.Name == "Daycore").Settings;
+        Assert.Equal(84, daycore.SpeedPercent);
+        Assert.Equal(-3, daycore.PitchSemitones);
     }
 }
 
-public class AudioModFileTests
+public class AudioModStreamTests
 {
-    [Fact]
-    public void A_wav_file_has_the_right_header_and_size()
+    private const int Rate = 22050;
+
+    private static AudioModLiveStream Make(float[] tone, AudioModSettings? settings = null) =>
+        new(new AudioModEngine(new ArrayFrameSource((float[])tone.Clone(), (float[])tone.Clone(), Rate), settings ?? new AudioModSettings()));
+
+    private static float[] Sine(int frames)
     {
-        var left = new float[] { 0f, 0.5f, -0.5f, 2f };    // 2 is clipped to full scale
-        var right = new float[] { 0f, 0.25f, -1f, -2f };
-        using var stream = new MemoryStream();
+        var x = new float[frames];
+        for (int i = 0; i < frames; i++) x[i] = (float)(0.4 * Math.Sin(2 * Math.PI * 440 * i / Rate));
+        return x;
+    }
 
-        AudioModRenderer.WriteWav(stream, left, right, 44100);
-        var bytes = stream.ToArray();
-
-        Assert.Equal(44 + 4 * 4, bytes.Length);
-        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));
-        Assert.Equal("WAVE", System.Text.Encoding.ASCII.GetString(bytes, 8, 4));
-        Assert.Equal("data", System.Text.Encoding.ASCII.GetString(bytes, 36, 4));
-        Assert.Equal(44100, BitConverter.ToInt32(bytes, 24));       // sample rate
-        Assert.Equal(2, BitConverter.ToInt16(bytes, 22));           // channels
-        Assert.Equal(16, BitConverter.ToInt16(bytes, 34));          // bits
-        Assert.Equal(16, BitConverter.ToInt32(bytes, 40));          // data bytes
-        Assert.Equal(36 + 16, BitConverter.ToInt32(bytes, 4));      // RIFF size
-        Assert.Equal(short.MaxValue, BitConverter.ToInt16(bytes, 44 + 3 * 4));        // 2.0 clipped, left
-        Assert.Equal(short.MinValue, BitConverter.ToInt16(bytes, 44 + 3 * 4 + 2));    // -2.0 clipped, right
-        Assert.Equal((short)16384, BitConverter.ToInt16(bytes, 44 + 1 * 4));          // 0.5 on the left (16383.5 rounds to even)
+    private static byte[] ReadAll(Stream s, int piece)
+    {
+        var all = new MemoryStream();
+        var buffer = new byte[piece];
+        int n;
+        while ((n = s.Read(buffer, 0, piece)) > 0) all.Write(buffer, 0, n);
+        return all.ToArray();
     }
 
     [Fact]
-    public void The_modded_copy_has_its_own_file_per_song_and_settings()
+    public void The_stream_is_a_wav_file_of_the_right_size()
     {
-        string dir = Path.Combine(Path.GetTempPath(), "tempo-mod-tests-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(dir);
-        try
-        {
-            string song = Path.Combine(dir, "song.mp3");
-            File.WriteAllBytes(song, new byte[] { 1, 2, 3 });
+        using var stream = Make(Sine(5000));
+        var bytes = ReadAll(stream, 4096);
 
-            var a = AudioModRenderer.FileFor(song, new AudioModSettings { SpeedPercent = 80 });
-            var b = AudioModRenderer.FileFor(song, new AudioModSettings { SpeedPercent = 90 });
-            Assert.NotNull(a);
-            Assert.EndsWith(".wav", a);
-            Assert.NotEqual(a, b);
-            Assert.Equal(a, AudioModRenderer.FileFor(song, new AudioModSettings { SpeedPercent = 80 }));
-            Assert.Null(AudioModRenderer.FileFor(Path.Combine(dir, "missing.mp3"), new AudioModSettings()));
+        Assert.Equal(44 + 5000 * 4, bytes.Length);
+        Assert.Equal(bytes.Length, stream.Length);
+        Assert.Equal("RIFF", System.Text.Encoding.ASCII.GetString(bytes, 0, 4));
+        Assert.Equal("WAVE", System.Text.Encoding.ASCII.GetString(bytes, 8, 4));
+        Assert.Equal("data", System.Text.Encoding.ASCII.GetString(bytes, 36, 4));
+        Assert.Equal(Rate, BitConverter.ToInt32(bytes, 24));
+        Assert.Equal(2, BitConverter.ToInt16(bytes, 22));
+        Assert.Equal(16, BitConverter.ToInt16(bytes, 34));
+        Assert.Equal(5000 * 4, BitConverter.ToInt32(bytes, 40));
+        Assert.Equal(36 + 5000 * 4, BitConverter.ToInt32(bytes, 4));
+    }
+
+    [Fact]
+    public void Reading_in_odd_pieces_gives_the_same_bytes()
+    {
+        var tone = Sine(9000);
+        using var a = Make(tone);
+        using var b = Make(tone);
+        Assert.Equal(ReadAll(a, 8192), ReadAll(b, 37));
+    }
+
+    [Fact]
+    public void The_sound_is_the_song_converted_to_16_bit()
+    {
+        var tone = Sine(3000);
+        using var stream = Make(tone);
+        var bytes = ReadAll(stream, 1000);
+
+        for (int i = 0; i < 3000; i += 97)
+        {
+            short expected = (short)Math.Round(tone[i] * 32767f);
+            Assert.Equal(expected, BitConverter.ToInt16(bytes, 44 + i * 4));       // left
+            Assert.Equal(expected, BitConverter.ToInt16(bytes, 44 + i * 4 + 2));   // right
         }
-        finally { try { Directory.Delete(dir, recursive: true); } catch { /* temp folder */ } }
+    }
+
+    [Fact]
+    public void Seeking_the_stream_reads_from_that_place()
+    {
+        var tone = Sine(9000);
+        using var whole = Make(tone);
+        var all = ReadAll(whole, 4096);
+
+        using var stream = Make(tone);
+        stream.Seek(44 + 5000 * 4, SeekOrigin.Begin);
+        var rest = ReadAll(stream, 777);
+        Assert.Equal(all.Skip(44 + 5000 * 4).ToArray(), rest);
+
+        stream.Seek(44 + 100 * 4, SeekOrigin.Begin);     // and back again
+        var again = new byte[400];
+        Assert.Equal(400, stream.Read(again, 0, 400));
+        Assert.Equal(all.Skip(44 + 100 * 4).Take(400).ToArray(), again);
+    }
+
+    [Fact]
+    public void A_stream_that_is_let_go_of_gives_nothing_more()
+    {
+        var stream = Make(Sine(4000));
+        stream.Dispose();
+        Assert.Equal(0, stream.Read(new byte[100], 0, 100));
+    }
+
+    [Fact]
+    public void Settings_changed_while_reading_are_in_the_sound_that_follows()
+    {
+        var tone = Sine(Rate * 2);
+        using var stream = Make(tone);
+        var buffer = new byte[Rate * 4];
+        stream.Read(buffer, 0, 44);   // the header
+        stream.Read(buffer, 0, 4096 * 4);
+
+        stream.Engine.Configure(new AudioModSettings { HighPass = 100 });   // 2 kHz: the 440 Hz tone goes
+        var later = new byte[Rate * 4];
+        int got = 0, n;
+        while (got < later.Length && (n = stream.Read(later, got, later.Length - got)) > 0) got += n;
+
+        float peak = 0;
+        for (int i = (got / 4) / 2; i < got / 4; i++) peak = Math.Max(peak, Math.Abs(BitConverter.ToInt16(later, i * 4) / 32767f));
+        Assert.True(peak < 0.05f, "the 440 Hz tone should be gone after the change (peak " + peak + ")");
     }
 }
