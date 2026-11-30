@@ -23,6 +23,7 @@ public partial class AudioModWindow : Window
         Action<AudioModSettings, bool> changed, Action<bool> stayOnChanged, Action<AudioModSettings> remember)
     {
         InitializeComponent();
+        WindowHelper.AttachChrome(this);   // the X in the title strip closes the window, and the strip drags it
         _changed = changed;
         _stayOnChanged = stayOnChanged;
         _remember = remember;
@@ -47,7 +48,7 @@ public partial class AudioModWindow : Window
             var card = new Border
             {
                 Width = 112,
-                Height = 64,
+                Height = 56,
                 CornerRadius = new CornerRadius(10),
                 Margin = new Thickness(0, 0, 8, 8),
                 Cursor = Cursors.Hand,

@@ -94,32 +94,73 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// The window moved something (or switched Audio Mod on or off). Already running: the engine is told, and is heard within a
-    /// moment. Not yet: the song restarts through the engine at the same moment of the song.
+    /// The window moved something (or switched Audio Mod on or off). Already running: the engine is told, and is heard within about a
+    /// second (the stream only runs that far ahead, see <see cref="AudioModLiveStream.DefaultLeadMs"/>). Not yet: the song restarts through
+    /// the engine at the same moment of the song. Switched off, the song keeps playing through the engine, which then changes nothing, so
+    /// there is no restart and no gap (and switching on again is just as quick).
     /// </summary>
     private void SetAudioMod(string song, AudioModSettings settings, bool on)
     {
         _modSettings = settings.Clamp();
+        bool running = _mod != null && string.Equals(_mod.Song, song, StringComparison.OrdinalIgnoreCase);
 
         if (!on)
         {
             if (!_modOn) return;
             _modOn = false;
-            if (_mod != null && _player != null) StartPlayback(song, Math.Max(0, _player.Time), isMrl: false);   // the original again
+            _modRateTimer?.Stop();
+            if (running)
+            {
+                _mod!.Stream.Engine.Configure(new AudioModSettings());
+                ResetRateAfterMod();
+                LogMod("off", _mod.Stream, force: true);
+            }
             return;
         }
 
         _modOn = true;
-        if (_mod != null && string.Equals(_mod.Song, song, StringComparison.OrdinalIgnoreCase))
+        if (running)
         {
-            _mod.Stream.Engine.Configure(_modSettings);
+            _mod!.Stream.Engine.Configure(_modSettings);
             ScheduleModRate();
+            LogMod("change", _mod.Stream, force: false);
             return;
         }
 
         if (_player is null) return;
         _modPassFor = song;
         StartPlayback(song, Math.Max(0, _player.Time), isMrl: false);
+    }
+
+    /// <summary>Audio Mod is off for this song: the speed goes back to what it was before.</summary>
+    private void ResetRateAfterMod()
+    {
+        if (_player is null) return;
+        try
+        {
+            _player.SetRate((float)_cfg.DefaultSpeed);
+            _modTouchedRate = false;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Audio Mod", ex, "speed could not be reset");
+        }
+    }
+
+    private long _modLoggedAt;
+
+    /// <summary>One line in tempo.log about Audio Mod (settings only, never a name or path): at most every 2 seconds unless forced.</summary>
+    private void LogMod(string what, AudioModLiveStream stream, bool force)
+    {
+        long now = Environment.TickCount64;
+        if (!force && now - _modLoggedAt < 2000) return;
+        _modLoggedAt = now;
+        var s = _modSettings;
+        var (waits, timeouts) = stream.WaitCounts;
+        AppLog.Event(AppLogLevel.Info, "audiomod." + what,
+            ("speed", s.SpeedPercent), ("pitch", s.PitchSemitones), ("reverb", s.ReverbOn ? s.Reverb : 0),
+            ("aheadMs", stream.AheadMs?.ToString(CultureInfo.InvariantCulture) ?? "unknown"),
+            ("waits", waits), ("timeouts", timeouts));
     }
 
     /// <summary>
@@ -148,14 +189,15 @@ public partial class MainWindow
         try
         {
             var engine = new AudioModEngine(new NAudioFrameSource(path), _modSettings);
-            var stream = new AudioModLiveStream(engine);
+            var stream = new AudioModLiveStream(engine) { PlayerMs = startMs };   // the stream paces itself to the player from the first read
             var input = new StreamMediaInput(stream);
             var media = new Media(_libVlc!, input);
             session = new ModSession(path, stream, input, media);
 
-            // a short read-ahead: what the sliders do is heard within a moment, not seconds later
-            media.AddOption(":file-caching=100");
-            media.AddOption(":network-caching=100");
+            // a short read-ahead (the stream also holds itself to about a second ahead of the player): what the sliders do is heard within a
+            // moment, not minutes later; 300 ms is LibVLC's own default for files, so a slow moment of the engine does not run the audio dry
+            media.AddOption(":file-caching=300");
+            media.AddOption(":network-caching=300");
             if (startMs > 0)
             {
                 media.AddOption(":start-time=" + (startMs / 1000.0).ToString("0.000", CultureInfo.InvariantCulture));
@@ -210,7 +252,7 @@ public partial class MainWindow
     /// <summary>Audio Mod's speed is LibVLC's own (its time stretch keeps the pitch); the pitch and the effects are the engine's.</summary>
     private void ApplyModRate()
     {
-        if (_player is null || _mod is null) return;
+        if (_player is null || _mod is null || !_modOn) return;
         try
         {
             _player.SetRate((float)(_modSettings.Clamp().SpeedPercent / 100.0));

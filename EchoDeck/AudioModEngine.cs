@@ -280,7 +280,7 @@ internal sealed class AudioModEngine : IDisposable
         _echoWetTarget = s.DelayOn ? (float)(0.2 + s.DelayIntensity * 0.05) : 0f;
         _echoFeedbackTarget = s.DelayOn ? (float)(0.15 + s.DelayIntensity * 0.055) : 0f;
         _echoDelayTarget = AudioModDsp.EchoSeconds(s.DelayTime) * _rate;
-        _reverbTarget = s.ReverbOn ? s.Reverb / 100f : 0f;
+        _reverbTarget = s.ReverbOn ? (float)Math.Sqrt(s.Reverb / 100.0) : 0f;   // measured: a straight 24 % was 12.5 dB under the song (not heard); this makes it 6.3 dB, and 100 % is still as loud as the song
 
         if (_snap)
         {

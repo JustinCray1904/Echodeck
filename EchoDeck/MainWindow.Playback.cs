@@ -318,7 +318,9 @@ public partial class MainWindow
         if (_pendingSeekMs is long t)
         {
             _pendingSeekMs = null;
-            _player.Time = t;
+            // through Audio Mod, start-time has normally put the song there already, and a second seek would only flush LibVLC's buffers
+            // and make the stream start over once more (a longer gap in the sound): seek only when the player is not there
+            if (_mod == null || Math.Abs(_player.Time - t) > 1500) _player.Time = t;
         }
 
         DisposeStaleMod();   // a new song is really playing, so the previous song's Audio Mod stream is not being read any more
@@ -328,7 +330,12 @@ public partial class MainWindow
             _firstPlay = false;
             ApplyVideoAdjust();
             ApplyStereoMode(_player);   // the chosen channel mode once more, now that this file's audio output exists. Only when a file STARTS: a resume after a pause must not touch it (every set makes LibVLC rebuild its audio filters)
-            if (_mod != null) ApplyModRate();   // Audio Mod's own speed
+            if (_mod != null)
+            {
+                ApplyModRate();   // Audio Mod's own speed
+                LogMod("playing", _mod.Stream, force: true);
+                AppLog.Event(AppLogLevel.Info, "audiomod.started", ("sinceAskMs", Environment.TickCount64 - _playAskedAt));   // how long the gap was
+            }
             else if (_modTouchedRate || Math.Abs(_cfg.DefaultSpeed - 1.0) > 0.001)
             {
                 _modTouchedRate = false;
@@ -368,6 +375,8 @@ public partial class MainWindow
     private void Player_TimeChanged(object? sender, MediaPlayerTimeChangedEventArgs e)
     {
         long t = e.Time;
+        var mod = _mod;
+        if (mod != null) mod.Stream.PlayerMs = t;   // Audio Mod's stream holds itself to about a second ahead of this
         Dispatcher.InvokeAsync(() =>
         {
             TimeText.Text = Fmt(t);

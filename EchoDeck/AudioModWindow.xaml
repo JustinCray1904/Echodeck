@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Style="{StaticResource EchoWindow}"
         Title="Audio Mod"
-        Width="640" Height="780" MinHeight="560"
+        Width="860" Height="540" MinHeight="440"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
 
-    <Grid Margin="26,0,26,22">
+    <Grid Margin="26,0,26,20">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -15,10 +15,7 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-            <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="Audio Mod" Style="{StaticResource PageTitle}"/>
-                <TextBlock x:Name="SongTitle" Style="{StaticResource HintText}" TextTrimming="CharacterEllipsis" MaxWidth="360" HorizontalAlignment="Left"/>
-            </StackPanel>
+            <TextBlock x:Name="SongTitle" Style="{StaticResource HintText}" TextTrimming="CharacterEllipsis" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Center"/>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <TextBlock Text="On" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <CheckBox x:Name="OnSwitch" Style="{StaticResource SwitchToggle}" Click="OnSwitch_Click"/>
@@ -29,62 +26,72 @@
         <WrapPanel x:Name="PresetPanel" Grid.Row="1" Margin="0,12,0,4"/>
 
         <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Margin="0,6,0,8">
-            <StackPanel Margin="0,0,14,0">
+            <Grid Margin="0,0,14,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="36"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-                <Grid Margin="0,6,0,0">
-                    <TextBlock Text="Play speed" Style="{StaticResource RowLabel}"/>
-                    <TextBlock x:Name="SpeedValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
-                </Grid>
-                <Slider x:Name="SpeedSlider" Style="{StaticResource ModernSlider}" Minimum="50" Maximum="200" SmallChange="1" LargeChange="5" Margin="0,4,0,16" ValueChanged="Slider_Changed"/>
+                <!-- left: how the song moves (speed, pitch) and its tone (low / high pass) -->
+                <StackPanel Grid.Column="0">
+                    <Grid Margin="0,6,0,0">
+                        <TextBlock Text="Play speed" Style="{StaticResource RowLabel}"/>
+                        <TextBlock x:Name="SpeedValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="SpeedSlider" Style="{StaticResource ModernSlider}" Minimum="50" Maximum="200" SmallChange="1" LargeChange="5" Margin="0,4,0,16" ValueChanged="Slider_Changed"/>
 
-                <Grid Margin="0,0,0,14">
-                    <TextBlock Text="Distort" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="DistortSwitch" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" Click="Switch_Click"/>
-                </Grid>
+                    <Grid>
+                        <TextBlock Text="Pitch" Style="{StaticResource RowLabel}"/>
+                        <TextBlock x:Name="PitchValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="PitchSlider" Style="{StaticResource ModernSlider}" Minimum="-12" Maximum="12" SmallChange="1" LargeChange="1" Margin="0,4,0,16" ValueChanged="Slider_Changed"/>
 
-                <Grid Margin="0,0,0,4">
-                    <TextBlock Text="Reverb" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                        <TextBlock x:Name="ReverbValue" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
-                        <CheckBox x:Name="ReverbSwitch" Style="{StaticResource SwitchToggle}" Click="Switch_Click"/>
-                    </StackPanel>
-                </Grid>
-                <Slider x:Name="ReverbSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" Margin="0,2,0,16" ValueChanged="Slider_Changed"/>
+                    <Grid>
+                        <TextBlock Text="Low pass filter" Style="{StaticResource RowLabel}"/>
+                        <TextBlock x:Name="LowPassValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="LowPassSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" Margin="0,4,0,16" ValueChanged="Slider_Changed"/>
 
-                <Grid Margin="0,0,0,4">
-                    <TextBlock Text="Delay (echo)" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
-                    <CheckBox x:Name="DelaySwitch" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" Click="Switch_Click"/>
-                </Grid>
-                <Grid Margin="0,2,0,0">
-                    <TextBlock Text="Time" Style="{StaticResource HintText}"/>
-                    <TextBlock x:Name="DelayTimeValue" Style="{StaticResource HintText}" HorizontalAlignment="Right"/>
-                </Grid>
-                <Slider x:Name="DelayTimeSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" Margin="0,0,0,4" ValueChanged="Slider_Changed"/>
-                <Grid>
-                    <TextBlock Text="Intensity" Style="{StaticResource HintText}"/>
-                    <TextBlock x:Name="DelayIntensityValue" Style="{StaticResource HintText}" HorizontalAlignment="Right"/>
-                </Grid>
-                <Slider x:Name="DelayIntensitySlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" Margin="0,0,0,16" ValueChanged="Slider_Changed"/>
+                    <Grid>
+                        <TextBlock Text="High pass filter" Style="{StaticResource RowLabel}"/>
+                        <TextBlock x:Name="HighPassValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="HighPassSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" Margin="0,4,0,8" ValueChanged="Slider_Changed"/>
+                </StackPanel>
 
-                <Grid>
-                    <TextBlock Text="Pitch" Style="{StaticResource RowLabel}"/>
-                    <TextBlock x:Name="PitchValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
-                </Grid>
-                <Slider x:Name="PitchSlider" Style="{StaticResource ModernSlider}" Minimum="-12" Maximum="12" SmallChange="1" LargeChange="1" Margin="0,4,0,16" ValueChanged="Slider_Changed"/>
+                <!-- right: the effects (distort, reverb, echo) -->
+                <StackPanel Grid.Column="2">
+                    <Grid Margin="0,6,0,14">
+                        <TextBlock Text="Distort" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="DistortSwitch" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" Click="Switch_Click"/>
+                    </Grid>
 
-                <Grid>
-                    <TextBlock Text="Low pass filter" Style="{StaticResource RowLabel}"/>
-                    <TextBlock x:Name="LowPassValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
-                </Grid>
-                <Slider x:Name="LowPassSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" Margin="0,4,0,16" ValueChanged="Slider_Changed"/>
+                    <Grid Margin="0,0,0,4">
+                        <TextBlock Text="Reverb" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <TextBlock x:Name="ReverbValue" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                            <CheckBox x:Name="ReverbSwitch" Style="{StaticResource SwitchToggle}" Click="Switch_Click"/>
+                        </StackPanel>
+                    </Grid>
+                    <Slider x:Name="ReverbSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" Margin="0,2,0,16" ValueChanged="Slider_Changed"/>
 
-                <Grid>
-                    <TextBlock Text="High pass filter" Style="{StaticResource RowLabel}"/>
-                    <TextBlock x:Name="HighPassValue" Style="{StaticResource RowLabel}" HorizontalAlignment="Right"/>
-                </Grid>
-                <Slider x:Name="HighPassSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="100" SmallChange="1" LargeChange="5" Margin="0,4,0,8" ValueChanged="Slider_Changed"/>
-
-            </StackPanel>
+                    <Grid Margin="0,0,0,4">
+                        <TextBlock Text="Delay (echo)" Style="{StaticResource RowLabel}" VerticalAlignment="Center"/>
+                        <CheckBox x:Name="DelaySwitch" Style="{StaticResource SwitchToggle}" HorizontalAlignment="Right" Click="Switch_Click"/>
+                    </Grid>
+                    <Grid Margin="0,2,0,0">
+                        <TextBlock Text="Time" Style="{StaticResource HintText}"/>
+                        <TextBlock x:Name="DelayTimeValue" Style="{StaticResource HintText}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="DelayTimeSlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" Margin="0,0,0,4" ValueChanged="Slider_Changed"/>
+                    <Grid>
+                        <TextBlock Text="Intensity" Style="{StaticResource HintText}"/>
+                        <TextBlock x:Name="DelayIntensityValue" Style="{StaticResource HintText}" HorizontalAlignment="Right"/>
+                    </Grid>
+                    <Slider x:Name="DelayIntensitySlider" Style="{StaticResource ModernSlider}" Minimum="0" Maximum="10" SmallChange="1" LargeChange="1" Margin="0,0,0,8" ValueChanged="Slider_Changed"/>
+                </StackPanel>
+            </Grid>
         </ScrollViewer>
 
         <StackPanel Grid.Row="3">

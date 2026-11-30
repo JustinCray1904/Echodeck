@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 using NAudio.Wave;
 
@@ -54,6 +55,14 @@ internal sealed class AudioModLiveStream : Stream
 {
     private const int ChunkFrames = 2048;   // about 46 ms: small, so a moved slider is heard soon
 
+    /// <summary>
+    /// LibVLC may read a stream far ahead of what it plays (its own read-ahead), and then a moved slider is only heard once all of that
+    /// has been played. So a read waits while the sound already made is more than this far ahead of the playing position.
+    /// </summary>
+    internal const int DefaultLeadMs = 1200;
+    private const int FarAheadMs = 20000;   // further ahead than this is a jump (a start position, a seek), not read-ahead: no waiting
+    private const int StepMs = 10;
+
     private readonly AudioModEngine _engine;
     private readonly byte[] _header;
     private readonly long _dataBytes;
@@ -65,6 +74,8 @@ internal sealed class AudioModLiveStream : Stream
     private int _chunkLength;
     private long _enginePosition = -1;
     private bool _disposed;
+    private long _playerMs = -1;    // where the player is in the song (set by the window as the player reports it); -1 = not known
+    private long _waits, _timeouts;
 
     public AudioModLiveStream(AudioModEngine engine)
     {
@@ -74,6 +85,57 @@ internal sealed class AudioModLiveStream : Stream
     }
 
     public AudioModEngine Engine => _engine;
+
+    /// <summary>How far ahead of the playing position the sound may be made (ms). 0 or less: no limit.</summary>
+    public int LeadMs { get; set; } = DefaultLeadMs;
+
+    /// <summary>The longest one read waits for the player to catch up (ms), so a seek or a pause can never stall LibVLC for long.</summary>
+    public int MaxWaitMs { get; set; } = 300;
+
+    /// <summary>The playing position in the song (ms), from the player. Can be set from any thread.</summary>
+    public long PlayerMs
+    {
+        get => Volatile.Read(ref _playerMs);
+        set => Volatile.Write(ref _playerMs, value);
+    }
+
+    /// <summary>How far the sound made so far is ahead of the playing position (ms); null while the position is not known.</summary>
+    public long? AheadMs
+    {
+        get
+        {
+            long player = PlayerMs;
+            if (player < 0) return null;
+            return SongMs(Volatile.Read(ref _position)) - player;
+        }
+    }
+
+    /// <summary>How often a read had to wait for the player, and how often it gave up waiting (for the log).</summary>
+    public (long Waits, long Timeouts) WaitCounts => (Interlocked.Read(ref _waits), Interlocked.Read(ref _timeouts));
+
+    private long SongMs(long streamPosition)
+    {
+        long dataPosition = Math.Max(0, streamPosition - _header.Length);
+        return dataPosition / 4 * 1000L / Math.Max(1, _engine.SampleRate);
+    }
+
+    /// <summary>Holds a read back while the sound is far enough ahead of what is playing (see <see cref="DefaultLeadMs"/>).</summary>
+    private void WaitForPlayer()
+    {
+        if (LeadMs <= 0 || PlayerMs < 0) return;
+        long songMs = SongMs(Volatile.Read(ref _position));
+        long ahead = songMs - PlayerMs;
+        if (ahead <= LeadMs || ahead > FarAheadMs) return;
+
+        Interlocked.Increment(ref _waits);
+        var waited = Stopwatch.StartNew();
+        while (!Volatile.Read(ref _disposed) && waited.ElapsedMilliseconds < MaxWaitMs)
+        {
+            Thread.Sleep(StepMs);
+            if (songMs - PlayerMs <= LeadMs) return;
+        }
+        if (!Volatile.Read(ref _disposed)) Interlocked.Increment(ref _timeouts);
+    }
 
     internal static byte[] BuildHeader(int sampleRate, long dataBytes)
     {
@@ -110,6 +172,7 @@ internal sealed class AudioModLiveStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count)
     {
+        WaitForPlayer();   // outside the lock: Position, Seek and Dispose are never held up by the wait
         lock (_gate)
         {
             if (_disposed || count <= 0) return 0;
