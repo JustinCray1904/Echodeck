@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Threading.Tasks;
 using EchoDeck;
 using Xunit;
 
@@ -179,6 +180,21 @@ public class AudioModEngineTests
 
         double ratio = Rms(l, Rate / 2, noise.Length) / Rms(noise, Rate / 2, noise.Length);
         Assert.InRange(ratio, 1.25, 1.6);   // dry + wet of the same level: about 1.41 times
+    }
+
+    [Fact]
+    public void The_slowed_and_reverb_amount_is_clearly_heard()
+    {
+        var rng = new Random(7);
+        var noise = new float[Rate * 2];
+        for (int i = 0; i < noise.Length; i++) noise[i] = (float)((rng.NextDouble() * 2 - 1) * 0.1);
+
+        var (l, _) = Run(noise, new AudioModSettings { ReverbOn = true, Reverb = 24 });
+
+        // measured (Python port): the preset's 24 gives the reverb 6.3 dB under the song, so song + reverb is about 1.11 times as loud as the
+        // song alone. A straight 24 % (12.5 dB under, 1.03 times) was not heard on real music.
+        double ratio = Rms(l, Rate / 2, noise.Length) / Rms(noise, Rate / 2, noise.Length);
+        Assert.InRange(ratio, 1.08, 1.14);
     }
 
     [Fact]
@@ -494,5 +510,94 @@ public class AudioModStreamTests
         float peak = 0;
         for (int i = (got / 4) / 2; i < got / 4; i++) peak = Math.Max(peak, Math.Abs(BitConverter.ToInt16(later, i * 4) / 32767f));
         Assert.True(peak < 0.05f, "the 440 Hz tone should be gone after the change (peak " + peak + ")");
+    }
+
+    // ------------------------------------------------------------------ pacing: the stream does not run far ahead of the player
+
+    private static AudioModLiveStream Paced(int seconds, int leadMs, int maxWaitMs)
+    {
+        var stream = Make(Sine(Rate * seconds));
+        stream.LeadMs = leadMs;
+        stream.MaxWaitMs = maxWaitMs;
+        return stream;
+    }
+
+    [Fact]
+    public void A_read_far_ahead_of_the_player_waits_until_the_player_is_close()
+    {
+        using var stream = Paced(3, leadMs: 100, maxWaitMs: 5000);
+        stream.PlayerMs = 0;
+        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);   // one second into the song: a second ahead of the player
+        var buffer = new byte[4096];
+
+        var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+        Assert.False(read.Wait(300), "the read should be waiting for the player");
+
+        stream.PlayerMs = 950;   // within the lead now
+        Assert.True(read.Wait(3000), "the read should go on once the player has caught up");
+        Assert.Equal(buffer.Length, read.Result);
+    }
+
+    [Fact]
+    public void A_read_gives_up_waiting_after_the_longest_wait()
+    {
+        using var stream = Paced(3, leadMs: 100, maxWaitMs: 200);
+        stream.PlayerMs = 0;   // and it never moves (paused, or the player is slow to report a seek)
+        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);
+        var buffer = new byte[4096];
+
+        var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+        Assert.True(read.Wait(3000), "a read must never wait for ever");
+        Assert.Equal(buffer.Length, read.Result);
+        Assert.Equal(1, stream.WaitCounts.Timeouts);
+    }
+
+    [Fact]
+    public void A_read_is_not_held_back_when_the_player_position_is_not_known()
+    {
+        using var stream = Paced(3, leadMs: 100, maxWaitMs: 5000);   // PlayerMs is still unknown
+        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);
+        var buffer = new byte[4096];
+
+        var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+        Assert.True(read.Wait(1000));
+        Assert.Equal(0, stream.WaitCounts.Waits);
+    }
+
+    [Fact]
+    public void A_jump_far_ahead_is_a_seek_and_is_not_held_back()
+    {
+        using var stream = Paced(40, leadMs: 100, maxWaitMs: 5000);
+        stream.PlayerMs = 0;
+        stream.Seek(44 + Rate * 4 * 30, SeekOrigin.Begin);   // 30 seconds on: the player is about to jump there
+        var buffer = new byte[4096];
+
+        var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+        Assert.True(read.Wait(1000));
+        Assert.Equal(0, stream.WaitCounts.Waits);
+    }
+
+    [Fact]
+    public void Letting_go_of_the_stream_ends_a_wait()
+    {
+        var stream = Paced(3, leadMs: 100, maxWaitMs: 10000);
+        stream.PlayerMs = 0;
+        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);
+        var buffer = new byte[4096];
+
+        var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+        Assert.False(read.Wait(200));
+        stream.Dispose();
+        Assert.True(read.Wait(3000), "the wait must end when the stream is let go of");
+    }
+
+    [Fact]
+    public void The_sound_is_ahead_of_the_player_by_the_distance_between_them()
+    {
+        using var stream = Paced(3, leadMs: 0, maxWaitMs: 100);
+        Assert.Null(stream.AheadMs);   // not known yet
+        stream.PlayerMs = 200;
+        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);   // 1000 ms into the song
+        Assert.Equal(800, stream.AheadMs);
     }
 }
