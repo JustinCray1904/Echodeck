@@ -334,7 +334,7 @@ public partial class MainWindow
             {
                 ApplyModRate();   // Audio Mod's own speed
                 LogMod("playing", _mod.Stream, force: true);
-                AppLog.Event(AppLogLevel.Info, "audiomod.started", ("sinceAskMs", Environment.TickCount64 - _playAskedAt));   // how long the gap was
+                AppLog.Event(AppLogLevel.Info, "audiomod.started", ("sinceAskMs", Environment.TickCount64 - _modAskedAt));   // how long the gap was
             }
             else if (_modTouchedRate || Math.Abs(_cfg.DefaultSpeed - 1.0) > 0.001)
             {

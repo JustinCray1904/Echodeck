@@ -102,6 +102,7 @@ public partial class MainWindow
     private void SetAudioMod(string song, AudioModSettings settings, bool on)
     {
         _modSettings = settings.Clamp();
+        _cfg.AudioModActive = on;   // saved when the window closes; with "Stay on" it decides whether Audio Mod comes back after a restart
         bool running = _mod != null && string.Equals(_mod.Song, song, StringComparison.OrdinalIgnoreCase);
 
         if (!on)
@@ -132,6 +133,17 @@ public partial class MainWindow
         StartPlayback(song, Math.Max(0, _player.Time), isMrl: false);
     }
 
+    /// <summary>
+    /// "Stay on" also survives a restart: the settings last used (a custom mod saved or not) and the On state come back, so the first song
+    /// that can play through Audio Mod does. Called once, from the constructor (field initialisers across the partial files have no order).
+    /// </summary>
+    private void RestoreStayOnMod()
+    {
+        if (!_cfg.AudioModStayOn || !_cfg.AudioModActive) return;
+        _modSettings = AudioModSettings.FromJson(_cfg.AudioModJson);
+        _modOn = true;
+    }
+
     /// <summary>Audio Mod is off for this song: the speed goes back to what it was before.</summary>
     private void ResetRateAfterMod()
     {
@@ -148,6 +160,7 @@ public partial class MainWindow
     }
 
     private long _modLoggedAt;
+    private long _modAskedAt;   // when the Audio Mod song was asked to play (NoteStartLatency resets _playAskedAt before the log line needs it)
 
     /// <summary>One line in tempo.log about Audio Mod (settings only, never a name or path): at most every 2 seconds unless forced.</summary>
     private void LogMod(string what, AudioModLiveStream stream, bool force)
@@ -181,7 +194,9 @@ public partial class MainWindow
                 _modStale = _mod;   // still being read until the new song really plays (DisposeStaleMod)
                 _mod = null;
             }
-            if (_modOn && !switchOn) _modOn = false;   // another song, and "Stay on" is off: Audio Mod ends here
+            // another song, and "Stay on" is off: Audio Mod ends here. With "Stay on" the settings stay active through a video or any other
+            // song it cannot touch, and come back with the next music file (saved as a .tempmod or not)
+            if (_modOn && !switchOn && !_cfg.AudioModStayOn) _modOn = false;
             return false;
         }
 
@@ -216,6 +231,7 @@ public partial class MainWindow
             UpdateTransportEnabled();
 
             _playAskedAt = Environment.TickCount64;
+            _modAskedAt = _playAskedAt;
             _xfAttemptKey = null;
             CancelCrossfade();
             _player!.Play(media);

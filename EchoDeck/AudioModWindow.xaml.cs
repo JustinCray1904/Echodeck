@@ -41,42 +41,46 @@ public partial class AudioModWindow : Window
 
     private void BuildPresetCards()
     {
-        foreach (var preset in AudioModPresets.All)
+        foreach (var preset in AudioModPresets.All) AddPresetCard(preset);
+        LoadCustomCards();   // the user's own mods, after the built-in ones (AudioModWindow.Custom.cs)
+    }
+
+    /// <summary>One card in the preset panel: a click puts the preset's settings on the sliders and on the song.</summary>
+    private Border AddPresetCard(AudioModPreset preset)
+    {
+        var start = (Color)ColorConverter.ConvertFromString(preset.ColorFrom);
+        var end = (Color)ColorConverter.ConvertFromString(preset.ColorTo);
+        var card = new Border
         {
-            var start = (Color)ColorConverter.ConvertFromString(preset.ColorFrom);
-            var end = (Color)ColorConverter.ConvertFromString(preset.ColorTo);
-            var card = new Border
+            Width = 112,
+            Height = 56,
+            CornerRadius = new CornerRadius(10),
+            Margin = new Thickness(0, 0, 8, 8),
+            Cursor = Cursors.Hand,
+            BorderThickness = new Thickness(2),
+            BorderBrush = Brushes.Transparent,
+            Background = new LinearGradientBrush(start, end, 45),
+            Child = new TextBlock
             {
-                Width = 112,
-                Height = 56,
-                CornerRadius = new CornerRadius(10),
-                Margin = new Thickness(0, 0, 8, 8),
-                Cursor = Cursors.Hand,
-                BorderThickness = new Thickness(2),
-                BorderBrush = Brushes.Transparent,
-                Background = new LinearGradientBrush(start, end, 45),
-                Child = new TextBlock
-                {
-                    Text = preset.Name,
-                    Foreground = Brushes.White,
-                    FontWeight = FontWeights.SemiBold,
-                    TextWrapping = TextWrapping.Wrap,
-                    TextAlignment = TextAlignment.Center,
-                    HorizontalAlignment = HorizontalAlignment.Center,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    Margin = new Thickness(6)
-                }
-            };
-            var chosen = preset;
-            card.MouseLeftButtonUp += (_, _) =>
-            {
-                ShowSettings(chosen.Settings);
-                Push();
-                StatusText.Text = chosen.Name + " is on.";
-            };
-            _cards.Add((card, preset));
-            PresetPanel.Children.Add(card);
-        }
+                Text = preset.Name,
+                Foreground = Brushes.White,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap,
+                TextAlignment = TextAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(6)
+            }
+        };
+        card.MouseLeftButtonUp += (_, _) =>
+        {
+            ShowSettings(preset.Settings);
+            Push();
+            StatusText.Text = preset.Name + " is on.";
+        };
+        _cards.Add((card, preset));
+        PresetPanel.Children.Add(card);
+        return card;
     }
 
     private void HighlightPreset(AudioModSettings settings)

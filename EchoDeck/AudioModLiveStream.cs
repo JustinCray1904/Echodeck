@@ -60,7 +60,6 @@ internal sealed class AudioModLiveStream : Stream
     /// has been played. So a read waits while the sound already made is more than this far ahead of the playing position.
     /// </summary>
     internal const int DefaultLeadMs = 1200;
-    private const int FarAheadMs = 20000;   // further ahead than this is a jump (a start position, a seek), not read-ahead: no waiting
     private const int StepMs = 10;
 
     private readonly AudioModEngine _engine;
@@ -75,6 +74,7 @@ internal sealed class AudioModLiveStream : Stream
     private long _enginePosition = -1;
     private bool _disposed;
     private long _playerMs = -1;    // where the player is in the song (set by the window as the player reports it); -1 = not known
+    private long _burstUntilSongMs; // right after a seek the player has not reported its new position yet: no waiting up to here
     private long _waits, _timeouts;
 
     public AudioModLiveStream(AudioModEngine engine)
@@ -119,13 +119,18 @@ internal sealed class AudioModLiveStream : Stream
         return dataPosition / 4 * 1000L / Math.Max(1, _engine.SampleRate);
     }
 
-    /// <summary>Holds a read back while the sound is far enough ahead of what is playing (see <see cref="DefaultLeadMs"/>).</summary>
+    /// <summary>
+    /// Holds a read back while the sound is far enough ahead of what is playing (see <see cref="DefaultLeadMs"/>). LibVLC's read-ahead was
+    /// measured at about 88 seconds, so there is no "too far to be read-ahead" limit: how far ahead the sound is never excuses a read.
+    /// Only the moment right after a seek is let through (the player has not reported where it jumped to yet).
+    /// </summary>
     private void WaitForPlayer()
     {
         if (LeadMs <= 0 || PlayerMs < 0) return;
         long songMs = SongMs(Volatile.Read(ref _position));
+        if (songMs <= Volatile.Read(ref _burstUntilSongMs)) return;
         long ahead = songMs - PlayerMs;
-        if (ahead <= LeadMs || ahead > FarAheadMs) return;
+        if (ahead <= LeadMs) return;
 
         Interlocked.Increment(ref _waits);
         var waited = Stopwatch.StartNew();
@@ -243,6 +248,7 @@ internal sealed class AudioModLiveStream : Stream
                 _ => Length + offset,
             };
             _position = Math.Clamp(target, 0, Length);
+            Volatile.Write(ref _burstUntilSongMs, SongMs(_position) + Math.Max(0, LeadMs));
             return _position;
         }
     }

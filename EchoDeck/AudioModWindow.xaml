@@ -15,11 +15,17 @@
         </Grid.RowDefinitions>
 
         <Grid Grid.Row="0">
-            <TextBlock x:Name="SongTitle" Style="{StaticResource HintText}" TextTrimming="CharacterEllipsis" MaxWidth="520" HorizontalAlignment="Left" VerticalAlignment="Center"/>
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <TextBlock x:Name="SongTitle" Grid.Column="0" Style="{StaticResource HintText}" TextTrimming="CharacterEllipsis" Margin="0,0,16,0" HorizontalAlignment="Left" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <TextBlock Text="On" Style="{StaticResource RowLabel}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                 <CheckBox x:Name="OnSwitch" Style="{StaticResource SwitchToggle}" Click="OnSwitch_Click"/>
                 <Button x:Name="ResetButton" Content="Reset" Style="{StaticResource FlatButton}" Padding="14,6" Margin="16,0,0,0" Click="Reset_Click"/>
+                <Button x:Name="SaveModButton" Content="Save mod" Style="{StaticResource FlatButton}" Padding="14,6" Margin="8,0,0,0" ToolTip="Keep these settings as your own mod (a .tempmod file)" Click="SaveMod_Click"/>
+                <Button x:Name="ImportModButton" Content="Import" Style="{StaticResource FlatButton}" Padding="14,6" Margin="8,0,0,0" ToolTip="Add mods from .tempmod files" Click="ImportMod_Click"/>
             </StackPanel>
         </Grid>
 
