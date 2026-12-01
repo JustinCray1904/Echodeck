@@ -514,6 +514,8 @@ public class AudioModStreamTests
 
     // ------------------------------------------------------------------ pacing: the stream does not run far ahead of the player
 
+    private const int BytesPerSecond = Rate * 4;
+
     private static AudioModLiveStream Paced(int seconds, int leadMs, int maxWaitMs)
     {
         var stream = Make(Sine(Rate * seconds));
@@ -522,20 +524,45 @@ public class AudioModStreamTests
         return stream;
     }
 
+    /// <summary>A seek, and the read that follows it: that first moment is let through (the player has not reported its new position yet).</summary>
+    private static void SeekAndTakeTheBurst(AudioModLiveStream stream, int songSeconds)
+    {
+        stream.Seek(44 + (long)BytesPerSecond * songSeconds, SeekOrigin.Begin);
+        var burst = new byte[16384];   // about 185 ms: longer than the 100 ms lead used here, so the next read is past it
+        Assert.Equal(burst.Length, stream.Read(burst, 0, burst.Length));
+    }
+
     [Fact]
     public void A_read_far_ahead_of_the_player_waits_until_the_player_is_close()
     {
         using var stream = Paced(3, leadMs: 100, maxWaitMs: 5000);
         stream.PlayerMs = 0;
-        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);   // one second into the song: a second ahead of the player
+        SeekAndTakeTheBurst(stream, 1);   // one second into the song: a second ahead of the player
         var buffer = new byte[4096];
 
         var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
         Assert.False(read.Wait(300), "the read should be waiting for the player");
 
-        stream.PlayerMs = 950;   // within the lead now
+        stream.PlayerMs = 1150;   // within the lead now
         Assert.True(read.Wait(3000), "the read should go on once the player has caught up");
         Assert.Equal(buffer.Length, read.Result);
+    }
+
+    [Fact]
+    public void A_read_a_minute_ahead_of_the_player_is_held_back_too()
+    {
+        // The log showed LibVLC reading about 88 seconds ahead; an earlier version let anything over 20 seconds through as "a seek" and so
+        // never held it back.
+        using var stream = Paced(100, leadMs: 100, maxWaitMs: 5000);
+        stream.PlayerMs = 0;
+        SeekAndTakeTheBurst(stream, 60);
+        var buffer = new byte[4096];
+
+        var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+        Assert.False(read.Wait(300), "a read a minute ahead of the player must wait");
+
+        stream.PlayerMs = 60150;
+        Assert.True(read.Wait(3000));
     }
 
     [Fact]
@@ -543,7 +570,7 @@ public class AudioModStreamTests
     {
         using var stream = Paced(3, leadMs: 100, maxWaitMs: 200);
         stream.PlayerMs = 0;   // and it never moves (paused, or the player is slow to report a seek)
-        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);
+        SeekAndTakeTheBurst(stream, 1);
         var buffer = new byte[4096];
 
         var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
@@ -556,7 +583,7 @@ public class AudioModStreamTests
     public void A_read_is_not_held_back_when_the_player_position_is_not_known()
     {
         using var stream = Paced(3, leadMs: 100, maxWaitMs: 5000);   // PlayerMs is still unknown
-        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);
+        SeekAndTakeTheBurst(stream, 1);
         var buffer = new byte[4096];
 
         var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
@@ -565,11 +592,11 @@ public class AudioModStreamTests
     }
 
     [Fact]
-    public void A_jump_far_ahead_is_a_seek_and_is_not_held_back()
+    public void The_first_read_after_a_seek_is_not_held_back_however_far_the_seek_went()
     {
         using var stream = Paced(40, leadMs: 100, maxWaitMs: 5000);
         stream.PlayerMs = 0;
-        stream.Seek(44 + Rate * 4 * 30, SeekOrigin.Begin);   // 30 seconds on: the player is about to jump there
+        stream.Seek(44 + (long)BytesPerSecond * 30, SeekOrigin.Begin);   // 30 seconds on: the player is about to jump there
         var buffer = new byte[4096];
 
         var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
@@ -582,7 +609,7 @@ public class AudioModStreamTests
     {
         var stream = Paced(3, leadMs: 100, maxWaitMs: 10000);
         stream.PlayerMs = 0;
-        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);
+        SeekAndTakeTheBurst(stream, 1);
         var buffer = new byte[4096];
 
         var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
@@ -597,7 +624,7 @@ public class AudioModStreamTests
         using var stream = Paced(3, leadMs: 0, maxWaitMs: 100);
         Assert.Null(stream.AheadMs);   // not known yet
         stream.PlayerMs = 200;
-        stream.Seek(44 + Rate * 4, SeekOrigin.Begin);   // 1000 ms into the song
+        stream.Seek(44 + BytesPerSecond, SeekOrigin.Begin);   // 1000 ms into the song
         Assert.Equal(800, stream.AheadMs);
     }
 }
