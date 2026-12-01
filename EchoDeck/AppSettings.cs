@@ -102,6 +102,7 @@ public sealed class AppSettings
     public int SoundSpace { get; set; }                   // 0 off, 1 wide stereo, 2 room (3D), 3 wide + room (needs a restart)
     public bool AudioModStayOn { get; set; }               // Audio Mod stays on for the songs that follow
     public string AudioModJson { get; set; } = "";         // the last Audio Mod settings (speed, pitch, reverb ...), as JSON
+    public bool AudioModActive { get; set; }               // Audio Mod was switched on when it was last used (with "Stay on", it comes back after a restart)
     public bool NormalizeVolume { get; set; }             // even out loud and quiet songs (needs a restart)
     public bool GaplessEnabled { get; set; }              // start the next song just before the end so there is no silence between songs
     public int MotionMode { get; set; } = 1;              // moving background: 0 automatic (still when Windows animations are off), 1 always moving, 2 always still

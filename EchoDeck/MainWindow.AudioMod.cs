@@ -134,15 +134,28 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// "Stay on" also survives a restart: the settings last used (a custom mod saved or not) and the On state come back, so the first song
-    /// that can play through Audio Mod does. Called once, from the constructor (field initialisers across the partial files have no order).
+    /// What was last used does not come back after Tempo is closed unless it is saved: a built-in preset or a .tempmod mod (with "Stay on" and
+    /// Audio Mod switched on, it is then on again for the first song that can use it). Unsaved custom settings are forgotten here, so the
+    /// window starts untouched. Called once, from the constructor (field initialisers across the partial files have no order).
     /// </summary>
     private void RestoreStayOnMod()
     {
+        var last = AudioModSettings.FromJson(_cfg.AudioModJson);
+        if (!TempModFile.IsSaved(last, TempModFile.LoadAll(AppPaths.ModsDir)))
+        {
+            _cfg.AudioModJson = "";
+            _cfg.AudioModActive = false;
+            return;
+        }
+
         if (!_cfg.AudioModStayOn || !_cfg.AudioModActive) return;
-        _modSettings = AudioModSettings.FromJson(_cfg.AudioModJson);
+        _modSettings = last;
         _modOn = true;
     }
+
+    /// <summary>The "Audio mod…" button is only there for music: a video, Anonymous Mode or nothing playing hides it.</summary>
+    private void UpdateModButton() =>
+        QModButton.Visibility = _hasMedia && _currentIsAudio && ModAvailable(CurrentSongPath()) ? Visibility.Visible : Visibility.Collapsed;
 
     /// <summary>Audio Mod is off for this song: the speed goes back to what it was before.</summary>
     private void ResetRateAfterMod()

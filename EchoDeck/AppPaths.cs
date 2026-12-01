@@ -13,6 +13,9 @@ internal static class AppPaths
     public static string VaultDir => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".EchoDeckVault");
 
+    /// <summary>%LOCALAPPDATA%\Tempo\mods: the custom Audio Mods, one .tempmod file each.</summary>
+    public static string ModsDir => Path.Combine(DataDir, "mods");
+
     /// <summary>Written by the installer on a fresh install only; makes the first launch show the splash + onboarding.</summary>
     public static string FreshInstallFlag => Path.Combine(DataDir, "fresh-install.flag");
 

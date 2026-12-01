@@ -204,6 +204,7 @@ public partial class MainWindow
             QSaturation.Value = _cfg.Saturation;
             QGamma.Value = _cfg.Gamma;
             UpdateQuickLabels();
+            UpdateModButton();
 
             if (QAspectCombo.Items.Count == 0)
                 foreach (var a in AspectNames) QAspectCombo.Items.Add(a);
