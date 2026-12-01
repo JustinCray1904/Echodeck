@@ -11,6 +11,11 @@ All notable changes to Tempo. The newest are first. Versions are the git tags (`
   (its time stretch keeps the pitch); pitch and the effects are Tempo's `AudioModEngine`, which hands LibVLC the processed sound through
   a stream (the way the vault plays), so the timeline, seeking, volume, equaliser and lyrics all stay LibVLC's and in step. Music files
   only; not in Anonymous Mode; crossfade and gapless stand aside while it is on.
+- **Custom mods** in the Audio Mod window: **Save mod** keeps the sliders as they are under a name, as a `.tempmod` file (a small JSON text
+  file) in `%LOCALAPPDATA%\Tempo\mods`. The mod gets its own card next to the built-in ones; right-click it for **Export** or **Delete**,
+  and **Import** adds mods from `.tempmod` files anywhere. **Stay on** keeps whatever is on the sliders active for the next songs whether
+  it was saved or not, also through videos in between (the "Audio mod…" button is hidden while a video plays). After Tempo is closed, only
+  a built-in preset or a saved mod comes back (with Stay on); unsaved custom settings are forgotten.
 - **Mini player**: "Keep the video playing while I move it" (Settings > Interface); off, the picture is blank until the player is docked.
 - **Saved waveforms**: each song is analysed once; the waveform and visualiser data load instantly the next time.
 - **Tempo prompt** when a cover look-up has no internet connection.
@@ -24,6 +29,18 @@ All notable changes to Tempo. The newest are first. Versions are the git tags (`
   vault's failure logging.
 - **Structured log lines** in `tempo.log` (`AppLog.Event`: level, event name, key=value fields) for settings, playlists, recent and
   waveform-cache save failures and for a vault original that could not be removed.
+
+### Fixed (Audio Mod)
+- The **X** in the Audio Mod window now closes it (the window never had its close button wired up), and the title strip drags it.
+- **Moving a slider or picking another preset is heard within a couple of seconds** instead of only after turning Audio Mod off and on:
+  tempo.log showed LibVLC reading the Audio Mod stream about 88 seconds ahead of what is playing, so everything the engine did was heard
+  88 seconds late (the speed, which is LibVLC's own, was the only thing instant). The stream now holds itself about a second ahead.
+- **Switching Audio Mod off no longer restarts the song** (no gap): it keeps playing through the engine, which then changes nothing, and
+  switching on again is just as quick. Switching on for the first time still restarts the song once, but without a second seek.
+- **Slowed & Reverb's reverb is heard**: the amount now follows a curve (the preset's 24 is 6 dB under the song instead of 12 dB; 100 is
+  unchanged, as loud as the song).
+- The Audio Mod window is wider and shorter (two columns).
+- `tempo.log` gets `audiomod.*` lines (settings, how far ahead the sound is, how long the start took) to find out what else is slow.
 
 ### Changed
 - **Smart queue** queues the whole series, season after season, including seasons in folders next to each other (`Season 1`, `Season 2`),
