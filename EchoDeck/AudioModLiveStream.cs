@@ -59,7 +59,14 @@ internal sealed class AudioModLiveStream : Stream
     /// LibVLC may read a stream far ahead of what it plays (its own read-ahead), and then a moved slider is only heard once all of that
     /// has been played. So a read waits while the sound already made is more than this far ahead of the playing position.
     /// </summary>
-    internal const int DefaultLeadMs = 1200;
+    internal const int DefaultLeadMs = 1000;
+
+    /// <summary>
+    /// The most one read hands over. LibVLC's own read-ahead asks for far more than it needs at a time (tempo.log showed it about 87 seconds
+    /// ahead of what was playing), and a read that big would be answered all at once, before any waiting could hold it back. A read may
+    /// return less than asked for, so LibVLC just comes back for the rest.
+    /// </summary>
+    internal const int MaxReadBytes = 16384;   // about 93 ms of sound
     private const int StepMs = 10;
 
     private readonly AudioModEngine _engine;
@@ -177,6 +184,7 @@ internal sealed class AudioModLiveStream : Stream
 
     public override int Read(byte[] buffer, int offset, int count)
     {
+        if (count > MaxReadBytes) count = MaxReadBytes;
         WaitForPlayer();   // outside the lock: Position, Seek and Dispose are never held up by the wait
         lock (_gate)
         {

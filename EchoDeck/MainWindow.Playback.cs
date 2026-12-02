@@ -376,7 +376,7 @@ public partial class MainWindow
     {
         long t = e.Time;
         var mod = _mod;
-        if (mod != null) mod.Stream.PlayerMs = t;   // Audio Mod's stream holds itself to about a second ahead of this
+        if (mod != null && t >= 0) mod.Stream.PlayerMs = t;   // Audio Mod's stream holds itself to about a second ahead of this (no "unknown" -1)
         Dispatcher.InvokeAsync(() =>
         {
             TimeText.Text = Fmt(t);
