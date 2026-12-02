@@ -183,6 +183,21 @@ public class AudioModEngineTests
     }
 
     [Fact]
+    public void The_pitch_state_says_when_the_shift_is_running()
+    {
+        var tone = Sine(440, 1);
+        var engine = new AudioModEngine(new ArrayFrameSource((float[])tone.Clone(), (float[])tone.Clone(), Rate), new AudioModSettings { PitchSemitones = -3 });
+        Assert.False(engine.PitchState.Active);   // nothing has been read yet
+
+        engine.Read(new float[4096], new float[4096], 4096);
+
+        var state = engine.PitchState;
+        Assert.True(state.Active);
+        Assert.Equal(Math.Pow(2, -3 / 12.0), state.Ratio, 3);
+        Assert.InRange(state.Mix, 0.99f, 1.0f);   // blended in fully after about 1000 frames
+    }
+
+    [Fact]
     public void The_slowed_and_reverb_amount_is_clearly_heard()
     {
         var rng = new Random(7);
