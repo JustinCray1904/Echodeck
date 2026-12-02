@@ -113,7 +113,7 @@ public partial class MainWindow
             if (running)
             {
                 _mod!.Stream.Engine.Configure(new AudioModSettings());
-                ResetRateAfterMod();
+                ResetRateAfterMod(song);
                 LogMod("off", _mod.Stream, force: true);
             }
             return;
@@ -157,19 +157,38 @@ public partial class MainWindow
     private void UpdateModButton() =>
         QModButton.Visibility = _hasMedia && _currentIsAudio && ModAvailable(CurrentSongPath()) ? Visibility.Visible : Visibility.Collapsed;
 
-    /// <summary>Audio Mod is off for this song: the speed goes back to what it was before.</summary>
-    private void ResetRateAfterMod()
+    /// <summary>
+    /// Audio Mod is off for this song: the speed goes back to what it was before. LibVLC does not report a failed speed change, so the
+    /// speed is read back shortly after; if it did not take, the song restarts at the same moment (a new start has the normal speed).
+    /// </summary>
+    private void ResetRateAfterMod(string song)
     {
         if (_player is null) return;
         try
         {
-            _player.SetRate((float)_cfg.DefaultSpeed);
+            object result = _player.SetRate((float)_cfg.DefaultSpeed);
             _modTouchedRate = false;
+            AppLog.Event(AppLogLevel.Info, "audiomod.rate-reset", ("wanted", _cfg.DefaultSpeed.ToString("0.000", CultureInfo.InvariantCulture)),
+                ("result", result), ("vlcRate", ReadPlayerRate()?.ToString("0.000", CultureInfo.InvariantCulture) ?? "unknown"));
         }
         catch (Exception ex)
         {
             AppLog.Write("Audio Mod", ex, "speed could not be reset");
         }
+
+        var check = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(600) };
+        check.Tick += (_, _) =>
+        {
+            check.Stop();
+            if (_player is null || _modOn || _mod is null) return;   // switched on again, or the song changed, meanwhile
+            double? have = ReadPlayerRate();
+            if (have is null || Math.Abs(have.Value - _cfg.DefaultSpeed) < 0.02) return;
+
+            AppLog.Event(AppLogLevel.Info, "audiomod.rate-stuck", ("vlcRate", have.Value.ToString("0.000", CultureInfo.InvariantCulture)));
+            _modPassFor = null;
+            StartPlayback(song, Math.Max(0, _player.Time), isMrl: false);
+        };
+        check.Start();
     }
 
     private long _modLoggedAt;
@@ -183,10 +202,32 @@ public partial class MainWindow
         _modLoggedAt = now;
         var s = _modSettings;
         var (waits, timeouts) = stream.WaitCounts;
+        var pitch = stream.Engine.PitchState;
         AppLog.Event(AppLogLevel.Info, "audiomod." + what,
             ("speed", s.SpeedPercent), ("pitch", s.PitchSemitones), ("reverb", s.ReverbOn ? s.Reverb : 0),
             ("aheadMs", stream.AheadMs?.ToString(CultureInfo.InvariantCulture) ?? "unknown"),
-            ("waits", waits), ("timeouts", timeouts));
+            ("waits", waits), ("timeouts", timeouts),
+            ("pitchOn", pitch.Active), ("pitchMix", pitch.Mix.ToString("0.00", CultureInfo.InvariantCulture)),
+            ("pitchRatio", pitch.Ratio.ToString("0.000", CultureInfo.InvariantCulture)),
+            ("vlcRate", ReadPlayerRate()?.ToString("0.000", CultureInfo.InvariantCulture) ?? "unknown"));
+    }
+
+    /// <summary>The speed the player reports (null when it cannot be read). Looked up by name, so a different wrapper version cannot break the build.</summary>
+    private double? ReadPlayerRate()
+    {
+        if (_player is null) return null;
+        try
+        {
+            object? value = _player.GetType().GetProperty("Rate")?.GetValue(_player);
+            if (value is float f) return f;
+            if (value is double d) return d;
+            return null;
+        }
+        catch (Exception ex)
+        {
+            AppLog.Write("Audio Mod", ex, "speed could not be read");
+            return null;
+        }
     }
 
     /// <summary>
@@ -284,8 +325,11 @@ public partial class MainWindow
         if (_player is null || _mod is null || !_modOn) return;
         try
         {
-            _player.SetRate((float)(_modSettings.Clamp().SpeedPercent / 100.0));
+            double wanted = _modSettings.Clamp().SpeedPercent / 100.0;
+            object result = _player.SetRate((float)wanted);
             _modTouchedRate = true;
+            AppLog.Event(AppLogLevel.Info, "audiomod.rate-set", ("wanted", wanted.ToString("0.000", CultureInfo.InvariantCulture)),
+                ("result", result), ("vlcRate", ReadPlayerRate()?.ToString("0.000", CultureInfo.InvariantCulture) ?? "unknown"));
         }
         catch (Exception ex)
         {
