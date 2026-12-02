@@ -30,6 +30,11 @@ Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
 WizardStyle=modern
+; Tempo's own pictures (installer\make-wizard-images.py draws them from the logo), one per Windows scaling; Setup picks the one that fits.
+WizardImageFile=wizard-large-164x314.bmp,wizard-large-192x386.bmp,wizard-large-246x459.bmp,wizard-large-273x556.bmp,wizard-large-328x604.bmp
+WizardSmallImageFile=wizard-small-55x55.bmp,wizard-small-64x68.bmp,wizard-small-83x80.bmp,wizard-small-92x97.bmp,wizard-small-110x106.bmp
+DisableWelcomePage=no
+UninstallDisplayName={#AppName}
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
@@ -41,6 +46,12 @@ PrivilegesRequiredOverridesAllowed=dialog
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+WelcomeLabel1=Welcome to [name]
+WelcomeLabel2=This installs [name/ver] on your computer.%n%nTempo plays video and music, and has an encrypted Anonymous Mode.%n%nIf Tempo is open, Setup closes it first.
+FinishedHeadingLabel=Tempo is ready
+FinishedLabel=[name] is installed. To remove it later, use Uninstall in the Start menu or in Windows Settings > Apps; the uninstaller asks whether to delete Tempo's data too.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
@@ -59,6 +70,7 @@ Type: files; Name: "{autodesktop}\EchoDeck.lnk"
 
 [Icons]
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Registry]
@@ -137,7 +149,9 @@ Filename: "ms-settings:defaultapps"; Description: "Open Windows Default apps to 
 [Code]
 // The installer drops %LOCALAPPDATA%\Tempo\fresh-install.flag on a brand-new install only (not on an upgrade).
 // settings.json outlives an uninstall, so without the flag a reinstall would skip the first-run splash + onboarding.
-// Uninstalling NEVER removes %LOCALAPPDATA%\Tempo or the vault: the key in there is the only way to open encrypted files.
+// Uninstalling removes the program only, unless the user ticks more in the uninstaller's own page (further down): the Anonymous Mode
+// files, the encryption key and passcode, and Tempo's settings and everything else. Nothing is ticked by default, because the key
+// is the only way to open encrypted files.
 var
   FreshInstall: Boolean;
 
@@ -178,5 +192,319 @@ begin
       ForceDirectories(Dir);
       SaveStringToFile(Dir + '\fresh-install.flag', '1', False);
     end;
+  end;
+end;
+
+// ------------------------------------------------------------------ closing Tempo (Setup and Uninstall)
+
+const
+  AppProcess = '{#AppExe}';
+
+function IsTempoRunning: Boolean;
+var
+  ResultCode: Integer;
+begin
+  // tasklist lists the process when it exists; find answers 0 when the name is in that list
+  Result := Exec(ExpandConstant('{cmd}'),
+    '/C tasklist /FI "IMAGENAME eq ' + AppProcess + '" /NH | find /I "' + AppProcess + '" > nul',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode) and (ResultCode = 0);
+end;
+
+function WaitUntilClosed(Milliseconds: Integer): Boolean;
+var
+  Waited: Integer;
+begin
+  Waited := 0;
+  while IsTempoRunning and (Waited < Milliseconds) do
+  begin
+    Sleep(300);
+    Waited := Waited + 300;
+  end;
+  Result := not IsTempoRunning;
+end;
+
+// Asks Tempo to close the normal way first (it saves its settings), and only forces it after a few seconds.
+function CloseTempo: Boolean;
+var
+  ResultCode: Integer;
+begin
+  Result := True;
+  if not IsTempoRunning then Exit;
+
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /IM ' + AppProcess + ' > nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  if WaitUntilClosed(6000) then Exit;
+
+  Exec(ExpandConstant('{cmd}'), '/C taskkill /F /T /IM ' + AppProcess + ' > nul 2>&1', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := WaitUntilClosed(3000);
+end;
+
+// Setup: an open Tempo would hold its files, so it is closed before anything is copied.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not CloseTempo then
+    Result := 'Tempo is open and could not be closed. Close it yourself, then run Setup again.';
+end;
+
+// ------------------------------------------------------------------ Uninstall: what else to delete
+
+var
+  DeleteVault: Boolean;      // the Anonymous Mode files: %USERPROFILE%\.EchoDeckVault
+  DeleteKey: Boolean;        // vault.key and pin.dat (the encryption key and the passcode record)
+  DeleteSettings: Boolean;   // everything else Tempo saved in %LOCALAPPDATA%\Tempo
+  VaultBox, KeyBox, SettingsBox: TNewCheckBox;
+
+function AddText(Form: TSetupForm; const Text: String; Left, Top, Width: Integer; Bold: Boolean): TNewStaticText;
+begin
+  Result := TNewStaticText.Create(Form);
+  Result.Parent := Form;
+  Result.Left := Left;
+  Result.Top := Top;
+  Result.Width := Width;
+  Result.AutoSize := True;
+  Result.WordWrap := True;
+  if Bold then Result.Font.Style := [fsBold];
+  Result.Caption := Text;
+end;
+
+function AddBox(Form: TSetupForm; const Text: String; Left, Top, Width: Integer; Checked: Boolean): TNewCheckBox;
+begin
+  Result := TNewCheckBox.Create(Form);
+  Result.Parent := Form;
+  Result.Left := Left;
+  Result.Top := Top;
+  Result.Width := Width;
+  Result.Height := ScaleY(17);
+  Result.Caption := Text;
+  Result.Checked := Checked;
+end;
+
+procedure SelectAllClick(Sender: TObject);
+begin
+  VaultBox.Checked := True;
+  KeyBox.Checked := True;
+  SettingsBox.Checked := True;
+end;
+
+// The page with the three check boxes. False when the user cancels (the uninstall is then abandoned).
+function AskWhatToDelete: Boolean;
+var
+  Form: TSetupForm;
+  Note: TNewStaticText;
+  AllButton, OkButton, CancelButton: TNewButton;
+  Y, W: Integer;
+begin
+  Form := CreateCustomForm();
+  try
+    Form.ClientWidth := ScaleX(480);
+    Form.Caption := 'Uninstall Tempo';
+    Form.Position := poDesktopCenter;
+    W := Form.ClientWidth - ScaleX(40);
+    Y := ScaleY(16);
+
+    Note := AddText(Form, 'Tempo is removed from this PC. Tick anything else you want deleted too. What stays is found again by a later install.'
+      + #13#10 + 'If Tempo is open, it is closed first.', ScaleX(20), Y, W, False);
+    Y := Note.Top + Note.Height + ScaleY(16);
+
+    VaultBox := AddBox(Form, 'Anonymous Mode files (the encrypted vault)', ScaleX(20), Y, W, DeleteVault);
+    Note := AddText(Form, 'Every file and thumbnail in the hidden .EchoDeckVault folder of your user folder.',
+      ScaleX(40), VaultBox.Top + VaultBox.Height + ScaleY(2), W - ScaleX(20), False);
+    Y := Note.Top + Note.Height + ScaleY(14);
+
+    KeyBox := AddBox(Form, 'Encryption key and passcode', ScaleX(20), Y, W, DeleteKey);
+    Note := AddText(Form, 'Without the key, encrypted files can never be opened again by anyone. Delete it together with the vault files, or keep it.',
+      ScaleX(40), KeyBox.Top + KeyBox.Height + ScaleY(2), W - ScaleX(20), False);
+    Y := Note.Top + Note.Height + ScaleY(14);
+
+    SettingsBox := AddBox(Form, 'Settings and everything else', ScaleX(20), Y, W, DeleteSettings);
+    Note := AddText(Form, 'Settings, playlists, history, saved mods, lyrics, covers, caches and the log. The next install starts clean, with the welcome tour.',
+      ScaleX(40), SettingsBox.Top + SettingsBox.Height + ScaleY(2), W - ScaleX(20), False);
+    Y := Note.Top + Note.Height + ScaleY(18);
+
+    AllButton := TNewButton.Create(Form);
+    AllButton.Parent := Form;
+    AllButton.Caption := 'Select all';
+    AllButton.Width := ScaleX(88);
+    AllButton.Height := ScaleY(25);
+    AllButton.Left := ScaleX(20);
+    AllButton.Top := Y;
+    AllButton.OnClick := @SelectAllClick;
+
+    CancelButton := TNewButton.Create(Form);
+    CancelButton.Parent := Form;
+    CancelButton.Caption := 'Cancel';
+    CancelButton.Width := ScaleX(88);
+    CancelButton.Height := ScaleY(25);
+    CancelButton.Left := Form.ClientWidth - ScaleX(20) - CancelButton.Width;
+    CancelButton.Top := Y;
+    CancelButton.ModalResult := mrCancel;
+    CancelButton.Cancel := True;
+
+    OkButton := TNewButton.Create(Form);
+    OkButton.Parent := Form;
+    OkButton.Caption := 'Uninstall';
+    OkButton.Width := ScaleX(88);
+    OkButton.Height := ScaleY(25);
+    OkButton.Left := CancelButton.Left - ScaleX(8) - OkButton.Width;
+    OkButton.Top := Y;
+    OkButton.ModalResult := mrOk;
+    OkButton.Default := True;
+
+    Form.ClientHeight := Y + OkButton.Height + ScaleY(16);
+
+    Result := Form.ShowModal = mrOk;
+    if Result then
+    begin
+      DeleteVault := VaultBox.Checked;
+      DeleteKey := KeyBox.Checked;
+      DeleteSettings := SettingsBox.Checked;
+    end;
+  finally
+    Form.Free();
+  end;
+end;
+
+function ConfirmText: String;
+begin
+  Result := 'These will be deleted for good and cannot be brought back:' + #13#10 + #13#10;
+  if DeleteVault then Result := Result + '  - the Anonymous Mode files (encrypted vault)' + #13#10;
+  if DeleteKey then Result := Result + '  - the encryption key and passcode' + #13#10;
+  if DeleteSettings then Result := Result + '  - Tempo''s settings and everything else it saved' + #13#10;
+  if DeleteKey and not DeleteVault then
+    Result := Result + #13#10 + 'The encrypted files stay, but without the key nobody can ever open them again.' + #13#10;
+  Result := Result + #13#10 + 'Continue?';
+end;
+
+function InitializeUninstall: Boolean;
+var
+  Again: Boolean;
+begin
+  Result := True;
+
+  // a silent uninstall (/SILENT, /VERYSILENT) asks nothing and deletes no data
+  if not UninstallSilent then
+  begin
+    repeat
+      Again := False;
+      if not AskWhatToDelete then
+      begin
+        Result := False;
+        Exit;
+      end;
+      if DeleteVault or DeleteKey or DeleteSettings then
+        Again := MsgBox(ConfirmText, mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES;
+    until not Again;
+  end;
+
+  if not CloseTempo then
+  begin
+    MsgBox('Tempo is still open and could not be closed. Close it yourself, then run the uninstaller again.', mbError, MB_OK);
+    Result := False;
+  end;
+end;
+
+// Deletes everything in Dir except the two named files (a name of '' keeps nothing).
+procedure DeleteAllExcept(const Dir, Keep1, Keep2: String);
+var
+  FindRec: TFindRec;
+  Path: String;
+begin
+  if not DirExists(Dir) then Exit;
+  if FindFirst(Dir + '\*', FindRec) then
+  begin
+    try
+      repeat
+        if (FindRec.Name <> '.') and (FindRec.Name <> '..')
+           and (CompareText(FindRec.Name, Keep1) <> 0) and (CompareText(FindRec.Name, Keep2) <> 0) then
+        begin
+          Path := Dir + '\' + FindRec.Name;
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            DelTree(Path, True, True, True)
+          else
+            DeleteFile(Path);
+        end;
+      until not FindNext(FindRec);
+    finally
+      FindClose(FindRec);
+    end;
+  end;
+end;
+
+// One folder Tempo has used for its data (the current one, and the older EchoDeck and Deefxult ones that are copied from).
+procedure CleanDataFolder(const Dir: String);
+var
+  KeepKey, KeepPin: String;
+begin
+  if not DirExists(Dir) then Exit;
+
+  if DeleteKey then
+  begin
+    DeleteFile(Dir + '\vault.key');
+    DeleteFile(Dir + '\pin.dat');
+  end;
+
+  if DeleteSettings then
+  begin
+    KeepKey := 'vault.key';
+    KeepPin := 'pin.dat';
+    if DeleteKey then
+    begin
+      KeepKey := '';
+      KeepPin := '';
+    end;
+    DeleteAllExcept(Dir, KeepKey, KeepPin);
+  end;
+
+  RemoveDir(Dir);   // only works when nothing is left in it
+end;
+
+procedure DeleteTempoData;
+var
+  LocalApp: String;
+  FindRec: TFindRec;
+begin
+  LocalApp := ExpandConstant('{localappdata}');
+
+  if DeleteVault then
+  begin
+    DelTree(ExpandConstant('{userprofile}') + '\.EchoDeckVault', True, True, True);
+    DelTree(ExpandConstant('{userprofile}') + '\.SecureVideoVault', True, True, True);
+  end;
+
+  if DeleteKey or DeleteSettings then
+  begin
+    CleanDataFolder(LocalApp + '\Tempo');
+    // the earlier builds' folders: left alone, a later launch would copy their key and settings back in
+    CleanDataFolder(LocalApp + '\EchoDeck');
+    if FindFirst(LocalApp + '\*Deefxult*', FindRec) then
+    begin
+      try
+        repeat
+          if (FindRec.Attributes and FILE_ATTRIBUTE_DIRECTORY) <> 0 then
+            CleanDataFolder(LocalApp + '\' + FindRec.Name);
+        until not FindNext(FindRec);
+      finally
+        FindClose(FindRec);
+      end;
+    end;
+  end;
+end;
+
+// What Tempo registered itself (its own "make default" button), as opposed to what Setup registered: both point at a program that is gone.
+procedure RemoveTempoRegistration;
+begin
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Tempo.Video');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Tempo.Audio');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\Applications\Tempo.exe');
+  RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Tempo');
+  RegDeleteValue(HKCU, 'Software\RegisteredApplications', 'Tempo');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RemoveTempoRegistration;
+    DeleteTempoData;
   end;
 end;
