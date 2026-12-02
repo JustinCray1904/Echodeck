@@ -396,7 +396,10 @@ internal sealed class AudioModEngine : IDisposable
         public StreamingPitch(InputWindow input, int sampleRate)
         {
             _in = input;
-            _n = Math.Max(256, (int)Math.Round(1024.0 * sampleRate / 44100 / 2) * 2);
+            // About 41 ms. The first version used 23 ms and a low bass note (55 Hz = 18 ms a cycle) wobbled and smeared when shifted: on a chord
+            // with a bass note only 58 % of the sound stayed on the notes it should be on (the rest was smear, heard as mud), and with 41 ms
+            // 99.9 % does (measured in a Python port); a longer window gives up a little of the drums' sharpness, so no more than this.
+            _n = Math.Max(512, (int)Math.Round(0.0408 * sampleRate / 2) * 2);
             _h = _n / 2;
             _delta = _n / 4;
             _win = new float[_n];
