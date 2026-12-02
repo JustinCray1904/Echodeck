@@ -548,6 +548,36 @@ public class AudioModStreamTests
     }
 
     [Fact]
+    public void A_read_is_cut_short_so_LibVLC_cannot_pull_minutes_of_sound_at_once()
+    {
+        using var stream = Make(Sine(Rate * 10));
+        var buffer = new byte[1 << 20];
+        Assert.Equal(44, stream.Read(buffer, 0, 44));   // the header
+
+        int n = stream.Read(buffer, 0, buffer.Length);   // LibVLC asks for far more than it needs
+
+        Assert.InRange(n, 1, AudioModLiveStream.MaxReadBytes);
+    }
+
+    [Fact]
+    public void Even_a_huge_ask_cannot_run_the_sound_far_ahead_of_the_player()
+    {
+        // tempo.log: the sound ran about 87 seconds ahead because a single big read was answered in one go.
+        using var stream = Paced(10, leadMs: 100, maxWaitMs: 5000);
+        stream.PlayerMs = 0;
+        var buffer = new byte[1 << 20];
+        long got = 0;
+        while (true)
+        {
+            var read = Task.Run(() => stream.Read(buffer, 0, buffer.Length));
+            if (!read.Wait(300)) break;   // it is waiting for the player: the sound is as far ahead as it may be
+            Assert.NotEqual(0, read.Result);
+            got += read.Result;
+            Assert.True(got < BytesPerSecond * 2L, "the sound ran more than two seconds ahead of a player that has not moved");
+        }
+    }
+
+    [Fact]
     public void A_read_far_ahead_of_the_player_waits_until_the_player_is_close()
     {
         using var stream = Paced(3, leadMs: 100, maxWaitMs: 5000);
