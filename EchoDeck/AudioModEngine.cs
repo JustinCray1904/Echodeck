@@ -98,6 +98,9 @@ internal sealed class AudioModEngine : IDisposable
     }
 
     public int SampleRate => _rate;
+
+    /// <summary>For the log: whether the pitch shift is running, how far it is blended in (0..1) and the ratio it uses.</summary>
+    internal (bool Active, float Mix, double Ratio) PitchState => (_pitchActive, _pitchMix, _pitchRatio);
     public long Length => _source.Length;
 
     /// <summary>The settings to use from the next block on. Can be called from any thread.</summary>
