@@ -261,10 +261,12 @@ begin
   Result.Left := Left;
   Result.Top := Top;
   Result.Width := Width;
-  Result.AutoSize := True;
+  Result.Height := ScaleY(15);
+  Result.AutoSize := False;
   Result.WordWrap := True;
   if Bold then Result.Font.Style := [fsBold];
   Result.Caption := Text;
+  Result.AdjustHeight;   // the height the wrapped text needs
 end;
 
 function AddBox(Form: TSetupForm; const Text: String; Left, Top, Width: Integer; Checked: Boolean): TNewCheckBox;
@@ -294,9 +296,10 @@ var
   AllButton, OkButton, CancelButton: TNewButton;
   Y, W: Integer;
 begin
-  Form := CreateCustomForm();
+  // Inno Setup 6.6 and later: the size is given here (not scaled by hand) and cannot change afterwards, so the form is made tall enough
+  // for the longest wording and the buttons sit at its bottom edge. True, True: it keeps this size whatever WizardSizePercent is.
+  Form := CreateCustomForm(480, 390, True, True);
   try
-    Form.ClientWidth := ScaleX(480);
     Form.Caption := 'Uninstall Tempo';
     Form.Position := poDesktopCenter;
     W := Form.ClientWidth - ScaleX(40);
@@ -319,7 +322,7 @@ begin
     SettingsBox := AddBox(Form, 'Settings and everything else', ScaleX(20), Y, W, DeleteSettings);
     Note := AddText(Form, 'Settings, playlists, history, saved mods, lyrics, covers, caches and the log. The next install starts clean, with the welcome tour.',
       ScaleX(40), SettingsBox.Top + SettingsBox.Height + ScaleY(2), W - ScaleX(20), False);
-    Y := Note.Top + Note.Height + ScaleY(18);
+    Y := Form.ClientHeight - ScaleY(25) - ScaleY(16);   // the buttons' row
 
     AllButton := TNewButton.Create(Form);
     AllButton.Parent := Form;
@@ -349,8 +352,6 @@ begin
     OkButton.Top := Y;
     OkButton.ModalResult := mrOk;
     OkButton.Default := True;
-
-    Form.ClientHeight := Y + OkButton.Height + ScaleY(16);
 
     Result := Form.ShowModal = mrOk;
     if Result then
