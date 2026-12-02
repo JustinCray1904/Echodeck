@@ -104,6 +104,37 @@ public class AudioModEngineTests
     }
 
     [Fact]
+    public void A_low_bass_note_shifted_down_does_not_wobble()
+    {
+        // measured (Python port, 22.05 kHz): with the first 23 ms window the peaks of a 55 Hz note differed by 0.076 at -3 semitones (heard as
+        // mud); with the 41 ms window by 0.001
+        var (l, _) = Run(Sine(55, 4), new AudioModSettings { PitchSemitones = -3 });
+        Assert.True(PeakSpread(l) < 0.02, "peak spread " + PeakSpread(l));
+    }
+
+    /// <summary>How much the peaks of a bass tone differ from each other, (largest - smallest) / average, over the middle of the sound.</summary>
+    private static double PeakSpread(float[] x)
+    {
+        int begin = x.Length / 5, finish = x.Length * 4 / 5, start = -1, count = 0;
+        double max = double.MinValue, min = double.MaxValue, sum = 0;
+        for (int i = begin + 1; i < finish; i++)
+        {
+            if (x[i - 1] < 0 && x[i] >= 0) start = i;
+            if (start >= 0 && x[i - 1] >= 0 && x[i] < 0)
+            {
+                float peak = float.MinValue;
+                for (int k = start; k < i; k++) peak = Math.Max(peak, x[k]);
+                max = Math.Max(max, peak);
+                min = Math.Min(min, peak);
+                sum += peak;
+                count++;
+                start = -1;
+            }
+        }
+        return count == 0 ? double.MaxValue : (max - min) / (sum / count);
+    }
+
+    [Fact]
     public void Low_pass_removes_high_tones_and_keeps_low_ones()
     {
         var (high, _) = Run(Sine(4000, 1), new AudioModSettings { LowPass = 100 });   // 300 Hz cut-off
