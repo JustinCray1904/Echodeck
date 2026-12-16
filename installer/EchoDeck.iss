@@ -320,7 +320,7 @@ begin
     Y := Note.Top + Note.Height + ScaleY(14);
 
     SettingsBox := AddBox(Form, 'Settings and everything else', ScaleX(20), Y, W, DeleteSettings);
-    Note := AddText(Form, 'Settings, playlists, history, saved mods, lyrics, covers, caches and the log. The next install starts clean, with the welcome tour.',
+    Note := AddText(Form, 'Settings, playlists, history, lyrics, covers, caches and the log. The next install starts clean, with the welcome tour.',
       ScaleX(40), SettingsBox.Top + SettingsBox.Height + ScaleY(2), W - ScaleX(20), False);
     Y := Form.ClientHeight - ScaleY(25) - ScaleY(16);   // the buttons' row
 

@@ -5,17 +5,6 @@ All notable changes to Tempo. The newest are first. Versions are the git tags (`
 ## [2.1.0] - 2026-11-24
 
 ### Added
-- **Audio Mod** (bottom-bar popup > Audio > "Audio mod…"), live: presets (Sped Up, Nightcore, Slowed & Reverb, Slowed, Daycore) and
-  sliders for play speed, pitch (semitones), distort, reverb, delay (time, intensity), low pass and high pass. What you move is heard
-  within a moment. An On switch, and **Stay on for the next songs** to keep it on for the songs that follow. Speed is LibVLC's own
-  (its time stretch keeps the pitch); pitch and the effects are Tempo's `AudioModEngine`, which hands LibVLC the processed sound through
-  a stream (the way the vault plays), so the timeline, seeking, volume, equaliser and lyrics all stay LibVLC's and in step. Music files
-  only; not in Anonymous Mode; crossfade and gapless stand aside while it is on.
-- **Custom mods** in the Audio Mod window: **Save mod** keeps the sliders as they are under a name, as a `.tempmod` file (a small JSON text
-  file) in `%LOCALAPPDATA%\Tempo\mods`. The mod gets its own card next to the built-in ones; right-click it for **Export** or **Delete**,
-  and **Import** adds mods from `.tempmod` files anywhere. **Stay on** keeps whatever is on the sliders active for the next songs whether
-  it was saved or not, also through videos in between (the "Audio mod…" button is hidden while a video plays). After Tempo is closed, only
-  a built-in preset or a saved mod comes back (with Stay on); unsaved custom settings are forgotten.
 - **Installer and uninstaller**: Tempo's own pictures on the wizard (`installer/make-wizard-images.py` draws them from the logo, one for
   each Windows scaling), a welcome page, an Uninstall shortcut in the Start menu. Setup and Uninstall **close Tempo first if it is open**
   (the normal way, then forced after a few seconds). The uninstaller asks what else to delete, with a tick box each: the **Anonymous Mode
@@ -35,22 +24,6 @@ All notable changes to Tempo. The newest are first. Versions are the git tags (`
   vault's failure logging.
 - **Structured log lines** in `tempo.log` (`AppLog.Event`: level, event name, key=value fields) for settings, playlists, recent and
   waveform-cache save failures and for a vault original that could not be removed.
-
-### Fixed (Audio Mod)
-- The **X** in the Audio Mod window now closes it (the window never had its close button wired up), and the title strip drags it.
-- **Moving a slider or picking another preset is heard within a couple of seconds** instead of only after turning Audio Mod off and on:
-  tempo.log showed LibVLC reading the Audio Mod stream about 88 seconds ahead of what is playing, so everything the engine did was heard
-  88 seconds late (the speed, which is LibVLC's own, was the only thing instant). LibVLC asks for far more than it needs in one read and
-  got all of it at once; a read now hands over at most about 0.1 s of sound, and the stream holds itself about a second ahead.
-- **Switching Audio Mod off no longer restarts the song** (no gap): it keeps playing through the engine, which then changes nothing, and
-  switching on again is just as quick. Switching on for the first time still restarts the song once, but without a second seek.
-- **Slowed & Reverb's reverb is heard**: the amount now follows a curve (the preset's 24 is 6 dB under the song instead of 12 dB; 100 is
-  unchanged, as loud as the song).
-- The Audio Mod window is wider and shorter (two columns).
-- **Switching Audio Mod off** now checks that LibVLC really went back to the normal speed (it never reports a failed speed change); if it
-  did not, the song restarts at the same moment, as it used to, and plays normally.
-- `tempo.log` also shows whether the pitch shift is running (`pitchOn`, `pitchMix`, `pitchRatio`) and the speed LibVLC reports (`vlcRate`).
-- `tempo.log` gets `audiomod.*` lines (settings, how far ahead the sound is, how long the start took) to find out what else is slow.
 
 ### Changed
 - **Smart queue** queues the whole series, season after season, including seasons in folders next to each other (`Season 1`, `Season 2`),

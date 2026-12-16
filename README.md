@@ -77,7 +77,21 @@ Things Tempo recovers from by itself (an unusable Whisper model, a blocked regis
 Videos remember how far you watched (`%LOCALAPPDATA%\Tempo\resume.json`, saved when you switch, stop or close, and every 15 s). Playing the same file again shows a small "Continue from 12:34?" card just above the control bar with **Continue** / **Start over**; it fades away on its own after 12 seconds. Videos watched to the end, clips under 90 s and music are not remembered, and nothing is ever stored in Anonymous Mode. Turn it off in Settings > Playback.
 
 ## First launch
-A fresh install (the installer drops `fresh-install.flag`) shows the logo splash and then the onboarding tour. To see it again by hand, delete `%LOCALAPPDATA%\Tempo\settings.json` (never `vault.key`).
+A fresh install (the installer drops `fresh-install.flag`) shows the logo splash and then the onboarding tour. To see it again by hand, delete `%LOCALAPPDATA%\Tempo\settings.json` (never `vault.key`), or tick everything when uninstalling.
+
+## Installing and uninstalling
+`Tempo-Setup-<version>.exe` has Tempo's own pictures (drawn from the logo by `installer/make-wizard-images.py`) and closes Tempo first if it is open.
+**Uninstall** (Start menu, or Windows Settings > Apps) closes Tempo if it is open, then asks what else to delete, with one tick box for each:
+
+| Tick box | What it deletes |
+|---|---|
+| Anonymous Mode files | the encrypted vault, `%USERPROFILE%\.EchoDeckVault` |
+| Encryption key and passcode | `vault.key` and `pin.dat` (also the copies the earlier EchoDeck builds left behind) |
+| Settings and everything else | the rest of `%LOCALAPPDATA%\Tempo` (settings, playlists, history, covers, lyrics, caches, the log) and the earlier builds' data folders |
+
+Nothing is ticked by default, so by default an uninstall keeps your data and a later install finds it again. **Select all** gives a clean slate:
+the next install shows the welcome tour as on a brand-new PC. Deleting the key while keeping the vault files is allowed after a warning, but
+those files can then never be opened. A silent uninstall (`/SILENT`, `/VERYSILENT`) asks nothing and deletes no data.
 
 ## Anonymous Mode security model
 - Files are encrypted with AES-256-GCM under per-file keys, stored under random names in `%USERPROFILE%\.EchoDeckVault`; original names are encrypted too.
