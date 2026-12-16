@@ -74,7 +74,6 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        RestoreStayOnMod();
 
         _chrome = System.Windows.Shell.WindowChrome.GetWindowChrome(this);
 

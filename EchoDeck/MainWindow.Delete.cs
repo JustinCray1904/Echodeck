@@ -34,8 +34,8 @@ public partial class MainWindow
     }
 
     private bool IsOpenInPlayer(string path) =>
-        _hasMedia && (string.Equals(path, CurrentSongPath(), StringComparison.OrdinalIgnoreCase)
-                      || string.Equals(path, _mod?.Song, StringComparison.OrdinalIgnoreCase));
+        _hasMedia && _queueIndex >= 0 && _queueIndex < _queue.Count
+                  && string.Equals(path, _queue[_queueIndex].FullPath, StringComparison.OrdinalIgnoreCase);
 
     private async Task DeleteFilesToRecycleBinAsync(List<BrowserEntry> entries)
     {

@@ -75,7 +75,6 @@ public partial class MainWindow
     {
         if (_libVlc is null || _player is null) return;
         if (_playback.Park(pathOrMrl, startMs, isMrl)) return;   // a Stop is running: this request waits for it (PlaybackCoordinator)
-        if (TryStartWithMod(pathOrMrl, startMs, isMrl)) return;   // Audio Mod is on: the song plays through it (MainWindow.AudioMod.cs)
 
         try
         {
@@ -318,29 +317,15 @@ public partial class MainWindow
         if (_pendingSeekMs is long t)
         {
             _pendingSeekMs = null;
-            // through Audio Mod, start-time has normally put the song there already, and a second seek would only flush LibVLC's buffers
-            // and make the stream start over once more (a longer gap in the sound): seek only when the player is not there
-            if (_mod == null || Math.Abs(_player.Time - t) > 1500) _player.Time = t;
+            _player.Time = t;
         }
-
-        DisposeStaleMod();   // a new song is really playing, so the previous song's Audio Mod stream is not being read any more
 
         if (_firstPlay)
         {
             _firstPlay = false;
             ApplyVideoAdjust();
             ApplyStereoMode(_player);   // the chosen channel mode once more, now that this file's audio output exists. Only when a file STARTS: a resume after a pause must not touch it (every set makes LibVLC rebuild its audio filters)
-            if (_mod != null)
-            {
-                ApplyModRate();   // Audio Mod's own speed
-                LogMod("playing", _mod.Stream, force: true);
-                AppLog.Event(AppLogLevel.Info, "audiomod.started", ("sinceAskMs", Environment.TickCount64 - _modAskedAt));   // how long the gap was
-            }
-            else if (_modTouchedRate || Math.Abs(_cfg.DefaultSpeed - 1.0) > 0.001)
-            {
-                _modTouchedRate = false;
-                _player.SetRate((float)_cfg.DefaultSpeed);
-            }
+            if (Math.Abs(_cfg.DefaultSpeed - 1.0) > 0.001) _player.SetRate((float)_cfg.DefaultSpeed);
             if (!_cfg.SubtitlesOnByDefault) _player.SetSpu(-1);
             if (_cfg.StartFullscreen && !_isFullscreen && !_currentIsAudio && !_anon) ToggleFullscreen();
         }
@@ -375,8 +360,6 @@ public partial class MainWindow
     private void Player_TimeChanged(object? sender, MediaPlayerTimeChangedEventArgs e)
     {
         long t = e.Time;
-        var mod = _mod;
-        if (mod != null && t >= 0) mod.Stream.PlayerMs = t;   // Audio Mod's stream holds itself to about a second ahead of this (no "unknown" -1)
         Dispatcher.InvokeAsync(() =>
         {
             TimeText.Text = Fmt(t);
